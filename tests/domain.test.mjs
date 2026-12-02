@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildDispatchInspection, getInspectionProgress, getInspectionStatusLabel } from '../src/domain/inspection.js';
 import { getActiveIncidents, getMissingReportPhotos, getTotalMaterialWeight, isContainerReportReady } from '../src/domain/report.js';
-import { filterReportsByMaterial, filterRoutes, getKgByDay, getTodaySummary, summarizeReports, upsertRoute } from '../src/domain/route.js';
+import { filterReportsByMaterial, filterRoutes, formatDayRouteIds, getDayRoutes, getKgByDay, getTodaySummary, summarizeReports, upsertRoute } from '../src/domain/route.js';
 import { inspectionKeys } from '../src/data/inspectionItems.js';
 
 const allGood = Object.fromEntries(inspectionKeys.map((key) => [key, 'BIEN']));
@@ -84,11 +84,20 @@ test('el resumen del día cuenta puntos atendidos por reportes de la ruta progra
     { route_id: 'R-01', container_id: 'CONT-02', created_at: '2026-10-19T17:00:00.000Z' }
   ];
   const summary = getTodaySummary(routes, reports, '2026-10-20');
-  assert.equal(summary.scheduledRoute.id, 'R-01');
+  assert.deepEqual(summary.dayRoutes.map(({ route }) => route.id), ['R-01']);
   assert.equal(summary.scheduledCount, 1);
   assert.equal(summary.todaysReports.length, 2);
   assert.equal(summary.totalPoints, 2);
   assert.equal(summary.completedPoints, 2);
+});
+
+test('las rutas del día incluyen todas las rutas y cuántas veces se repite cada una', () => {
+  const dayRoutes = getDayRoutes([
+    { id: 'R-01', scheduledDates: ['2026-10-20', '2026-10-20'] },
+    { id: 'R-02', scheduledDates: ['2026-10-20'] },
+    { id: 'R-03', scheduledDates: ['2026-10-21'] }
+  ], '2026-10-20');
+  assert.equal(formatDayRouteIds(dayRoutes), 'R-01 ×2, R-02');
 });
 
 test('el resumen agrupa el peso por material dentro del periodo', () => {

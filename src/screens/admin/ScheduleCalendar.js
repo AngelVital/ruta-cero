@@ -1,4 +1,5 @@
 import { getIncidentTypeLabel } from '../../domain/fieldEvents.js';
+import { formatDayRouteIds, getDayRoutes } from '../../domain/route.js';
 import { assignRouteToDate, getOperationalDate } from '../../services/routeConfiguration.js';
 import { escapeHtml, icon } from '../../utils/html.js';
 import { formatMonthTitle, formatOperationalTime, formatScheduledDate, toDateKey } from './format.js';
@@ -24,7 +25,9 @@ export function renderRouteScheduleCalendar(routes, selectedDate, displayedMonth
   const dayCount = new Date(monthStart.getFullYear(), monthStart.getMonth() + 1, 0).getDate();
   const cellCount = Math.ceil((mondayOffset + dayCount) / 7) * 7;
   const today = getOperationalDate();
-  const selectedRoute = routes.find((route) => route.scheduledDates?.includes(selectedDate));
+  const selectedDayRoutes = getDayRoutes(routes, selectedDate);
+  // The admin assigns one route; others (or repeats) are added in the field and listed below.
+  const selectedRoute = selectedDayRoutes[0]?.route;
   const reportsByDate = new Map();
   reports.forEach((report, index) => {
     const date = getOperationalDate(new Date(report.created_at));
@@ -37,14 +40,18 @@ export function renderRouteScheduleCalendar(routes, selectedDate, displayedMonth
     const date = new Date(firstDay);
     date.setDate(firstDay.getDate() + index);
     const dateKey = toDateKey(date);
-    const route = routes.find((item) => item.scheduledDates?.includes(dateKey));
+    const dayRoutes = getDayRoutes(routes, dateKey);
+    const routeLabel = dayRoutes.length === 1
+      ? `${formatDayRouteIds(dayRoutes)} · ${dayRoutes[0].route.zone}`
+      : formatDayRouteIds(dayRoutes);
+    const fromField = dayRoutes.some(({ route }) => route.fieldScheduledDates?.includes(dateKey));
     const reportCount = reportsByDate.get(dateKey)?.length || 0;
     const outsideMonth = date.getMonth() !== displayedMonth.getMonth();
 
     return `
       <button type="button" class="admin-calendar-day${outsideMonth ? ' is-outside-month' : ''}${dateKey === today ? ' is-today' : ''}${dateKey === selectedDate ? ' is-selected' : ''}" data-calendar-date="${dateKey}" aria-pressed="${dateKey === selectedDate}">
         <span class="admin-calendar-day-number">${date.getDate()}</span>
-        ${route ? `<span class="admin-calendar-route">${escapeHtml(route.id)} · ${escapeHtml(route.zone)}${route.fieldScheduledDates?.includes(dateKey) ? ' · campo' : ''}</span>` : '<span class="admin-calendar-empty">Sin ruta</span>'}
+        ${dayRoutes.length ? `<span class="admin-calendar-route">${escapeHtml(routeLabel)}${fromField ? ' · campo' : ''}</span>` : '<span class="admin-calendar-empty">Sin ruta</span>'}
         ${reportCount ? `<span class="admin-calendar-report-count">${reportCount} reporte${reportCount === 1 ? '' : 's'}</span>` : ''}
       </button>
     `;
@@ -54,7 +61,7 @@ export function renderRouteScheduleCalendar(routes, selectedDate, displayedMonth
   `).join('');
   const isPast = selectedDate < today;
   // Field already started today's route, so swapping it would orphan that crew's progress.
-  const isLocked = selectedDate === today && Boolean(selectedRoute?.startedAt);
+  const isLocked = selectedDate === today && selectedDayRoutes.some(({ route }) => route.startedAt);
   const reportsHtml = selectedReports.length
     ? selectedReports.map(({ report, index }) => `
       <li>
@@ -106,14 +113,17 @@ export function renderRouteScheduleCalendar(routes, selectedDate, displayedMonth
             ${routeOptions}
           </select>
         </label>
-        ${selectedRoute?.fieldScheduledDates?.includes(selectedDate)
-          ? '<p class="admin-calendar-assignment-note">Elegida en campo porque no había ruta asignada para este día.</p>'
+        ${selectedDayRoutes.length > 1 || selectedDayRoutes[0]?.runs > 1
+          ? `<p class="admin-calendar-assignment-note">Rutas del día: ${escapeHtml(formatDayRouteIds(selectedDayRoutes))}</p>`
+          : ''}
+        ${selectedDayRoutes.some(({ route }) => route.fieldScheduledDates?.includes(selectedDate))
+          ? '<p class="admin-calendar-assignment-note">Incluye rutas elegidas en campo.</p>'
           : ''}
         <p class="admin-calendar-assignment-note">${isPast
           ? 'Las fechas pasadas son de solo lectura; puedes consultar aquí los reportes, incidencias y cargas de combustible registrados.'
           : isLocked
-            ? 'La ruta de hoy ya fue iniciada en campo; no se puede cambiar la asignación.'
-            : 'Cada día admite una sola ruta. La misma ruta puede asignarse a varios días.'}</p>
+            ? 'Campo ya inició rutas hoy; no se puede cambiar la asignación.'
+            : 'Administración asigna una ruta por día; en campo se pueden realizar más rutas ese día. La misma ruta puede asignarse a varios días.'}</p>
         ${isPast
           ? `<button type="button" class="admin-button admin-button-dark" data-calendar-summary>${icon('summarize')}<span>Generar resumen</span></button>`
           : `<button type="submit" class="admin-button admin-button-dark" ${routes.length && !isLocked ? '' : 'disabled'}>${icon('event_available')}<span>Guardar asignación</span></button>`}

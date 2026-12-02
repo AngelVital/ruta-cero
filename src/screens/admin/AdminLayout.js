@@ -18,7 +18,7 @@ const reportButton = (section) => `<button type="button" class="admin-button" da
 
 /** Full admin panel: sidebar, KPIs, reports, calendar, routes, incidents and points. */
 export function renderAdminOperations({
-  user, routes, scheduledRoute, reports, incidents = [], fuelLoads = [], inspections = [], closures = [], fleet = [],
+  user, routes, reports, incidents = [], fuelLoads = [], inspections = [], closures = [], fleet = [],
   reportError = '', routeError = '', fieldEventError = '', fleetError = ''
 }) {
   const today = getOperationalDate();
@@ -95,12 +95,12 @@ export function renderAdminOperations({
             <article class="admin-kpi kpi-coverage">
               <div class="admin-kpi-top"><span>PUNTOS ATENDIDOS HOY</span>${icon('location_on')}</div>
               <div class="admin-kpi-value"><span id="admin-points-done-today">0</span><span class="kpi-denominator">/<span id="admin-points-total-today">0</span></span></div>
-              <div class="admin-kpi-foot"><span class="kpi-positive-dot"></span> Puntos de la ruta programada hoy</div>
+              <div class="admin-kpi-foot"><span class="kpi-positive-dot"></span> Puntos de las rutas programadas hoy</div>
             </article>
             <article class="admin-kpi kpi-delay">
               <div class="admin-kpi-top"><span>ESTADO DE RUTA</span>${icon('alt_route')}</div>
-              <div class="admin-kpi-value" id="admin-active-route-id">${escapeHtml(scheduledRoute?.id || 'Sin ruta')}</div>
-              <div class="admin-kpi-foot"><span class="kpi-neutral-dot"></span> <span id="admin-active-route-progress">${scheduledRoute ? `${scheduledRoute.statusLabel} · ${scheduledRoute.stopsDone} de ${scheduledRoute.pointIds.length} puntos atendidos hoy` : 'No programada para hoy'}</span></div>
+              <div class="admin-kpi-value" id="admin-active-route-id">Sin ruta</div>
+              <div class="admin-kpi-foot"><span class="kpi-neutral-dot"></span> <span id="admin-active-route-progress">No programada para hoy</span></div>
             </article>
             <article class="admin-kpi kpi-sync">
               <div class="admin-kpi-top"><span>REPORTES DE HOY</span>${icon('cloud_upload')}</div>
@@ -222,7 +222,7 @@ export function renderAdminOperations({
               </table>
               <div class="admin-empty-state" id="admin-route-empty" hidden>${icon('search_off')}<span>No hay rutas que coincidan con esos filtros.</span></div>
             </div>
-            <div class="admin-table-footer"><span id="admin-route-count">${routes.length} rutas configuradas</span><span id="admin-selected-route-label">${scheduledRoute ? `Ruta de hoy: ${escapeHtml(scheduledRoute.id)} · ${escapeHtml(scheduledRoute.zone)}` : 'Sin ruta programada para hoy'}</span></div>
+            <div class="admin-table-footer"><span id="admin-route-count">${routes.length} rutas configuradas</span><span id="admin-selected-route-label">Sin ruta programada para hoy</span></div>
             ${renderRouteEditorDialog()}
           </section>
 

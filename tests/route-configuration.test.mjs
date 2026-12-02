@@ -119,6 +119,37 @@ test('la ruta programada para hoy aparece automáticamente en despacho y mapa', 
   }
 });
 
+test('con una ruta cerrada hoy, el resumen se mantiene y tras reiniciar se ofrece otra ruta', () => {
+  const previousWindow = globalThis.window;
+  const today = getOperationalDate();
+  globalThis.window = { localStorage: createMemoryStorage() };
+  try {
+    const closed = { ...getConfiguredRoutes()[0], scheduledDates: [today], status: 'completed', statusDate: today };
+    const others = getConfiguredRoutes().slice(1).map((route) => ({ ...route, scheduledDates: [] }));
+    saveConfiguredRoutes([closed, ...others]);
+
+    store.resetRun();
+    assert.equal(store.todaysRoute(), null);
+    store.applyConfiguredRoute(store.todaysRoute());
+    const dispatch = renderDispatchScreen(store.state);
+    assert.match(dispatch, new RegExp(`value="${closed.id}" >\\(YA REALIZADA HOY\\) ${closed.id}`));
+    others.forEach((route) => assert.match(dispatch, new RegExp(`value="${route.id}"`)));
+
+    // The device that closed it keeps showing its summary until sign-out.
+    store.applyConfiguredRoute(getScheduledRoute());
+    assert.equal(store.state.route.status, 'COMPLETADA');
+    assert.equal(store.todaysRoute().id, closed.id);
+
+    // A second route claimed the same day is picked once the closed run is cleared.
+    saveConfiguredRoutes([closed, { ...others[0], scheduledDates: [today] }, ...others.slice(1)]);
+    store.resetRun();
+    assert.equal(store.todaysRoute().id, others[0].id);
+  } finally {
+    store.resetRun();
+    globalThis.window = previousWindow;
+  }
+});
+
 test('no selecciona una ruta cuando la fecha no tiene programación', () => {
   const previousWindow = globalThis.window;
   globalThis.window = { localStorage: createMemoryStorage() };

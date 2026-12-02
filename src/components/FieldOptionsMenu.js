@@ -3,6 +3,7 @@
  * guardando el avance del día en el teléfono o borrándolo.
  */
 import { getPendingSyncCount } from '../services/fieldSync.js';
+import { getConfiguredRoutes, saveConfiguredRoutes } from '../services/routeConfiguration.js';
 import { fieldStateStorageKey } from '../state/store.js';
 
 export function renderFieldOptionsMenu() {
@@ -51,7 +52,14 @@ export function attachFieldSignOut(container, store) {
       try {
         const { signOut } = await import('../services/supabase.js');
         await signOut();
-        if (discardProgress) window.localStorage.removeItem(fieldStateStorageKey);
+        const { id, status, statusDate } = store.state.route;
+        if (status === 'COMPLETADA') {
+          // Marked closed in the cache too, so the next sign-in offers another route, not this summary.
+          saveConfiguredRoutes(getConfiguredRoutes().map((route) => (
+            route.id === id ? { ...route, status: 'completed', statusDate } : route
+          )));
+        }
+        if (discardProgress || status === 'COMPLETADA') window.localStorage.removeItem(fieldStateStorageKey);
         window.location.replace('/');
       } catch (error) {
         store.showToast(`No se pudo cerrar sesión (revisa la señal): ${error.message}`, 'info', 5000);

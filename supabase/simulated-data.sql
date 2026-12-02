@@ -43,7 +43,8 @@ select s.day, s.route_id, 'completed', cardinality(r.point_ids), r.point_ids,
        (s.day + time '14:00') at time zone 'America/Mazatlan'
 from sim_days s
 join public.route_configurations r on r.id = s.route_id
-on conflict (scheduled_for) do nothing;
+where not exists (select 1 from public.route_schedules existing where existing.scheduled_for = s.day)
+on conflict (scheduled_for, route_id, run) do nothing;
 
 -- Un reporte por contenedor y día. Los random() van en la lista de columnas (se evalúan por fila):
 -- dentro de un LATERAL que solo depende de p.i, Postgres reutilizaba el resultado y repetía los kg cada día.

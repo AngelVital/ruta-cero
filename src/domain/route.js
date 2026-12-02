@@ -52,25 +52,41 @@ export function applyReportProgress(routes, reports, today = getOperationalDate(
   });
 }
 
-/** Today's figures for the admin KPIs: scheduled route, its attended points and today's reports. */
+/** Routes scheduled on `date`, each once, with how many times it runs that day (a route may repeat). */
+export function getDayRoutes(routes, date) {
+  return routes
+    .map((route) => ({ route, runs: route.scheduledDates?.filter((scheduledDate) => scheduledDate === date).length || 0 }))
+    .filter(({ runs }) => runs > 0);
+}
+
+/** "R-01 ×2, R-03" for a list from getDayRoutes. */
+export const formatDayRouteIds = (dayRoutes) => dayRoutes
+  .map(({ route, runs }) => `${route.id}${runs > 1 ? ` ×${runs}` : ''}`)
+  .join(', ');
+
+/** Today's figures for the admin KPIs: today's routes, their attended points and today's reports. */
 export function getTodaySummary(routes, reports, today = getOperationalDate()) {
-  const scheduledRoute = routes.find((route) => route.scheduledDates?.includes(today)) || null;
+  const dayRoutes = getDayRoutes(routes, today);
   const todaysReports = getReportsForDate(reports, today);
-  const visitedPointIds = new Set([
-    ...(scheduledRoute?.completedPointIds || []),
-    ...todaysReports
-      .filter((report) => report.route_id === scheduledRoute?.id)
-      .map((report) => report.container_id)
-      .filter((containerId) => scheduledRoute?.pointIds.includes(containerId))
-  ]);
-  const totalPoints = scheduledRoute?.pointIds.length || 0;
+  let totalPoints = 0;
+  let completedPoints = 0;
+  dayRoutes.forEach(({ route }) => {
+    const visitedPointIds = new Set([
+      ...(route.completedPointIds || []),
+      ...todaysReports
+        .filter((report) => report.route_id === route.id && route.pointIds.includes(report.container_id))
+        .map((report) => report.container_id)
+    ]);
+    totalPoints += route.pointIds.length;
+    completedPoints += Math.min(route.pointIds.length, Math.max(route.stopsDone || 0, visitedPointIds.size));
+  });
 
   return {
-    scheduledRoute,
-    scheduledCount: routes.filter((route) => route.scheduledDates?.includes(today)).length,
+    dayRoutes,
+    scheduledCount: dayRoutes.length,
     todaysReports,
     totalPoints,
-    completedPoints: Math.min(totalPoints, Math.max(scheduledRoute?.stopsDone || 0, visitedPointIds.size))
+    completedPoints
   };
 }
 

@@ -101,7 +101,7 @@ export async function fetchRouteConfigurations() {
       .order('id'),
     client
       .from('route_schedules')
-      .select('route_id, scheduled_for, status, stops_done, completed_point_ids, started_at, completed_at, assigned_by')
+      .select('route_id, scheduled_for, run, status, stops_done, completed_point_ids, started_at, completed_at, assigned_by')
   ]);
 
   if (error) throw error;
@@ -114,9 +114,10 @@ export async function fetchRouteConfigurations() {
   });
 
   return data.map((route) => {
-    const todaysSchedule = schedules.find((schedule) => (
-      schedule.route_id === route.id && schedule.scheduled_for === today
-    ));
+    // A route repeated today has one row per run; the latest one is the current run.
+    const todaysSchedule = schedules
+      .filter((schedule) => schedule.route_id === route.id && schedule.scheduled_for === today)
+      .reduce((latest, schedule) => (!latest || (schedule.run || 1) > (latest.run || 1) ? schedule : latest), null);
     const status = !todaysSchedule
       ? 'unscheduled'
       : todaysSchedule.status || 'scheduled';

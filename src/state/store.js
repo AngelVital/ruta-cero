@@ -6,7 +6,7 @@
  * modificar el actual. Las pantallas solo leen `store.state` y llaman acciones.
  */
 import { collectionPoints, returnStation } from '../data/collectionPoints.js';
-import { getOperationalDate, getScheduledRoute } from '../services/routeConfiguration.js';
+import { getConfiguredRoutes, getOperationalDate, getRouteForDate } from '../services/routeConfiguration.js';
 import { formatClockTime } from '../utils/format.js';
 
 function createInitialState() {
@@ -120,7 +120,22 @@ class TacticalStore {
     this.state = { ...createInitialState(), ...loadPersistedState() };
     this.listeners = [];
     this.lastRouteSignature = undefined;
-    this.applyConfiguredRoute(getScheduledRoute(), false);
+    this.applyConfiguredRoute(this.todaysRoute(), false);
+  }
+
+  /**
+   * Today's route for this device: the one it is running (a closed one keeps its summary until
+   * sign-out), otherwise the first route of the day not closed yet; null when all are closed.
+   */
+  todaysRoute(routes = getConfiguredRoutes()) {
+    const today = getOperationalDate();
+    const currentId = this.state.route.statusDate === today ? this.state.route.id : null;
+    const todays = routes
+      .filter((route) => route.scheduledDates?.includes(today))
+      .map((route) => getRouteForDate(route, today));
+    return todays.find((route) => route.id === currentId)
+      || todays.find((route) => route.status !== 'completed')
+      || null;
   }
 
   subscribe(listener) {
@@ -366,7 +381,7 @@ class TacticalStore {
 
   /** Starts a new run of the scheduled route; the caller navigates to the map right after. */
   startRoute() {
-    // Only one route per day: a closed route is never restarted (it would wipe its record).
+    // A closed route is never restarted (it would wipe its record); the next one starts after sign-out.
     if (!this.state.route.id || this.state.route.status === 'COMPLETADA') return null;
     const startTimestamp = Date.now();
     this.setState(({ stops, route }) => {

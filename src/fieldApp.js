@@ -6,8 +6,6 @@
 import { store } from './state/store.js';
 import { flushFieldQueue, getPendingSyncCount, hasPendingFieldAction } from './services/fieldSync.js';
 import {
-  getOperationalDate,
-  getScheduledRoute,
   routesStorageKey,
   saveConfiguredRoutes
 } from './services/routeConfiguration.js';
@@ -39,7 +37,7 @@ const screens = {
 };
 
 async function refreshFieldRouteConfiguration() {
-  store.applyConfiguredRoute(getScheduledRoute());
+  store.applyConfiguredRoute(store.todaysRoute());
   try {
     // Send pending actions first so the server state already includes them.
     await flushFieldQueue();
@@ -55,7 +53,7 @@ async function refreshFieldRouteConfiguration() {
     // The server doesn't know the route the crew chose yet; its empty day would wipe the local run.
     if (hasPendingFieldAction('claim')) return;
     saveConfiguredRoutes(routes);
-    const todaysRoute = routes.find((route) => route.scheduledDates?.includes(getOperationalDate())) || null;
+    const todaysRoute = store.todaysRoute(routes);
     // The server has the route not started again (reprogrammed or restarted): its state wins over the local closing.
     if (isClosedAndSynced && todaysRoute?.status === 'scheduled') store.resetRun();
     store.applyConfiguredRoute(todaysRoute);
@@ -102,7 +100,7 @@ export function startFieldApp(appEl) {
 
   function renderApp() {
     const state = store.state;
-    // One route per day: once it is closed (here or reported by the server) only the summary is shown.
+    // Once the route is closed (here or reported by the server) only the summary is shown until sign-out.
     // The server can withdraw or replace the route mid-run; then the crew goes back to dispatch.
     const screenName = state.route.status === 'COMPLETADA' ? 'route-summary'
       : runScreens.includes(state.currentScreen) && (state.route.status !== 'EN RUTA' || !state.stops.length) ? 'dispatch' : state.currentScreen;
@@ -161,7 +159,7 @@ export function startFieldApp(appEl) {
 
   window.addEventListener('storage', (event) => {
     if (event.key === routesStorageKey || event.key === null) {
-      store.applyConfiguredRoute(getScheduledRoute());
+      store.applyConfiguredRoute(store.todaysRoute());
     }
   });
   window.addEventListener('focus', refreshFieldRouteConfiguration);

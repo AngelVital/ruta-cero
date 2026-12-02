@@ -1,6 +1,6 @@
 /**
- * Pantalla final del día: resumen de la ruta cerrada. Solo hay una ruta por día,
- * así que la app se queda aquí hasta el siguiente día operativo.
+ * Pantalla final de la ruta: resumen de la ruta cerrada. La app se queda aquí hasta
+ * cerrar sesión; al volver a entrar se puede iniciar otra ruta del día.
  */
 import { attachFieldSignOut } from '../components/FieldOptionsMenu.js';
 import { getActiveIncidents, notVisitedReport } from '../domain/report.js';
@@ -43,7 +43,7 @@ export function renderRouteSummaryScreen(state) {
 
     <div class="screen-body">
       <section class="card-tactical card-tactical-accent completion-card">
-        <span class="font-label-sm text-muted">RESUMEN DEL DÍA</span>
+        <span class="font-label-sm text-muted">RESUMEN DE LA RUTA</span>
         <h2 class="font-headline-sm text-ink completion-station">${escapeHtml(route.id)} · ${escapeHtml(route.name)}</h2>
         <dl class="summary-stats">
           ${stats.map(([label, value]) => `
@@ -70,7 +70,7 @@ export function renderRouteSummaryScreen(state) {
       <!-- Pending uploads are shown by the shell's sync banner, which updates without re-rendering. -->
       <p class="font-body-sm text-soft">
         Si arriba aparecen registros pendientes, mantén la app abierta con señal hasta que se envíen.
-        Después puedes cerrar sesión; la siguiente ruta aparecerá el próximo día programado.
+        Después cierra sesión; al volver a entrar podrás iniciar otra ruta.
       </p>
 
       <button type="button" class="btn-tactical btn-field-sign-out">

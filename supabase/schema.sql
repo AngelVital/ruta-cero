@@ -182,17 +182,22 @@ create table if not exists public.route_configurations (
 );
 
 create table if not exists public.route_schedules (
-  scheduled_for date primary key,
+  scheduled_for date not null,
   route_id text not null references public.route_configurations(id) on delete cascade,
+  -- 1 for the first time the route runs that day, 2 when it is repeated, and so on.
+  run smallint not null default 1,
   status text not null default 'scheduled',
   stops_done integer not null default 0,
   completed_point_ids text[] not null default '{}',
   started_at timestamptz,
   completed_at timestamptz,
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  -- Several routes may run the same day, and a route may run more than once.
+  primary key (scheduled_for, route_id, run)
 );
 
 alter table public.route_schedules
+  add column if not exists run smallint not null default 1,
   add column if not exists status text not null default 'scheduled',
   add column if not exists stops_done integer not null default 0,
   add column if not exists completed_point_ids text[] not null default '{}',
@@ -239,6 +244,17 @@ begin
       on conflict (scheduled_for) do nothing;
     end if;
     alter table public.route_configurations drop column is_selected;
+  end if;
+
+  -- Earlier versions allowed one route per day, or each route once per day.
+  if exists (
+    select 1 from pg_constraint
+    where conrelid = 'public.route_schedules'::regclass
+      and contype = 'p'
+      and cardinality(conkey) < 3
+  ) then
+    alter table public.route_schedules drop constraint route_schedules_pkey;
+    alter table public.route_schedules add primary key (scheduled_for, route_id, run);
   end if;
 end $$;
 
@@ -427,31 +443,15 @@ begin
     raise exception 'La ruta seleccionada no existe.';
   end if;
 
+  -- The check above guarantees the other routes of the day were never started.
+  delete from public.route_schedules
+  where scheduled_for = p_scheduled_for
+    and route_id <> p_route_id;
+
   insert into public.route_schedules (scheduled_for, route_id)
   values (p_scheduled_for, p_route_id)
-  on conflict (scheduled_for) do update
-    set status = case
-          when route_schedules.route_id is distinct from excluded.route_id then 'scheduled'
-          else route_schedules.status
-        end,
-        stops_done = case
-          when route_schedules.route_id is distinct from excluded.route_id then 0
-          else route_schedules.stops_done
-        end,
-        completed_point_ids = case
-          when route_schedules.route_id is distinct from excluded.route_id then '{}'
-          else route_schedules.completed_point_ids
-        end,
-        started_at = case
-          when route_schedules.route_id is distinct from excluded.route_id then null
-          else route_schedules.started_at
-        end,
-        completed_at = case
-          when route_schedules.route_id is distinct from excluded.route_id then null
-          else route_schedules.completed_at
-        end,
-        route_id = excluded.route_id,
-        assigned_by = 'admin',
+  on conflict (scheduled_for, route_id, run) do update
+    set assigned_by = 'admin',
         created_at = now();
 end;
 $$;
@@ -618,7 +618,6 @@ as $$
 declare
   -- p_at: when the crew chose it on the device (offline sync); never in the future.
   v_day date := (least(coalesce(p_at, now()), now()) at time zone 'America/Mazatlan')::date;
-  v_route_id text;
 begin
   if not public.is_field_user() then
     raise exception 'Esta cuenta no es de campo.' using errcode = '42501';
@@ -633,24 +632,20 @@ begin
   end if;
 
   -- The crew may have started offline before the admin scheduled the day: the route actually run
-  -- replaces the admin's, unless that one was already started (another crew is running it).
-  insert into public.route_schedules (scheduled_for, route_id, assigned_by)
-  values (v_day, p_route_id, 'field')
-  on conflict (scheduled_for) do update
-    set route_id = excluded.route_id,
-        assigned_by = 'field',
-        status = 'scheduled',
-        stops_done = 0,
-        completed_point_ids = '{}',
-        completed_at = null,
-        created_at = now()
-    where route_schedules.started_at is null
-      and route_schedules.route_id is distinct from excluded.route_id;
+  -- replaces the admin's if nobody started it. Routes already run that day are kept (several per day).
+  delete from public.route_schedules
+  where scheduled_for = v_day
+    and started_at is null
+    and route_id <> p_route_id;
 
-  select route_id into v_route_id from public.route_schedules where scheduled_for = v_day;
-  if v_route_id is distinct from p_route_id then
-    raise exception 'La ruta % ya fue iniciada ese día por otra cuadrilla.', v_route_id;
-  end if;
+  -- A route closed earlier that day gets a new run. Only when every run of it is closed, so a
+  -- retried claim (sent again after a lost response) never opens a second one.
+  insert into public.route_schedules (scheduled_for, route_id, run, assigned_by)
+  select v_day, p_route_id, coalesce(max(run), 0) + 1, 'field'
+  from public.route_schedules
+  where scheduled_for = v_day
+    and route_id = p_route_id
+  having count(*) filter (where status <> 'completed') = 0;
 end;
 $$;
 
@@ -772,6 +767,7 @@ with route_progress as (
   select
     schedule.scheduled_for,
     schedule.route_id,
+    schedule.run,
     route.id,
     least(cardinality(route.point_ids), count(distinct report.container_id)::integer) as stops_done,
     coalesce(array_agg(distinct report.container_id) filter (
@@ -784,8 +780,10 @@ with route_progress as (
     on report.route_id = route.id
     and report.container_id = any(route.point_ids)
     and report.created_at >= schedule.started_at
+    -- A repeated route: each run counts only the reports made before it closed.
+    and report.created_at <= coalesce(schedule.completed_at, 'infinity')
     and (report.created_at at time zone 'America/Mazatlan')::date = schedule.scheduled_for
-  group by schedule.scheduled_for, schedule.route_id, route.id, route.point_ids
+  group by schedule.scheduled_for, schedule.route_id, schedule.run, route.id, route.point_ids
 )
 update public.route_schedules schedule
 set stops_done = progress.stops_done,
@@ -800,7 +798,8 @@ set stops_done = progress.stops_done,
     end
 from route_progress progress
 where schedule.route_id = progress.route_id
-  and schedule.scheduled_for = progress.scheduled_for;
+  and schedule.scheduled_for = progress.scheduled_for
+  and schedule.run = progress.run;
 -- Field events that don't stop the route: incidents (crash, breakdown…) and fuel loads.
 -- Photos are paths in the field-photos Storage bucket (older rows hold JPEG data URLs).
 create table if not exists public.incident_reports (

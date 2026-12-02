@@ -12,7 +12,7 @@ import {
   assignRouteToDate,
   getConfiguredRoutes,
   getOperationalDate,
-  getScheduledRoute,
+  getRouteForDate,
   saveConfiguredRoutes
 } from '../services/routeConfiguration.js';
 
@@ -30,6 +30,8 @@ function getPointNames(pointIds) {
     .map((pointId) => collectionPoints.find((point) => point.id === pointId)?.name || pointId)
     .join(', ');
 }
+
+const isDoneToday = (route) => getRouteForDate(route).status === 'completed';
 
 // Names are typed by admins, so they are escaped.
 function renderAssignmentOptions(options, selectedId) {
@@ -148,12 +150,12 @@ export function renderDispatchScreen(state) {
             <div class="font-label-sm text-muted dispatch-route-note">${state.route.totalStops} PARADAS A REALIZAR</div>
           ` : `
             <label class="font-label-sm dispatch-field-label" for="select-route">
-              <span>4. RUTA (SIN PROGRAMACIÓN DE ADMINISTRACIÓN)</span>
+              <span>4. RUTA A REALIZAR</span>
             </label>
             <select class="input-tactical fw-700 dispatch-route-missing" id="select-route">
-              ${renderAssignmentOptions(getConfiguredRoutes().map((route) => ({ id: route.id, label: `${route.id} · ${route.zone}: ${getPointNames(route.pointIds)}` })), null)}
+              ${renderAssignmentOptions(getConfiguredRoutes().map((route) => ({ id: route.id, label: `${isDoneToday(route) ? '(YA REALIZADA HOY) ' : ''}${route.id} · ${route.zone}: ${getPointNames(route.pointIds)}` })), null)}
             </select>
-            <div class="font-label-sm text-muted dispatch-route-note">Administración no programó ruta para hoy. Elige una; quedará registrada como elegida en campo.</div>
+            <div class="font-label-sm text-muted dispatch-route-note">No hay ruta pendiente programada para hoy. Elige una; quedará registrada como elegida en campo.</div>
           `}
         </div>
 
@@ -210,10 +212,10 @@ export function attachDispatchScreenEvents(container, store) {
   container.querySelector('#btn-start-route')?.addEventListener('click', async (event) => {
     const { assignment, dispatchOptions } = store.state;
     const isListed = (options, id) => options.some((option) => option.id === id);
-    // Only shown when the admin scheduled nothing for today.
+    // Only shown when today has no route left to run.
     const claimedRouteId = container.querySelector('#select-route')?.value;
     if (!store.state.route.id && !claimedRouteId) {
-      store.showToast('Elige la ruta que vas a realizar hoy.', 'info');
+      store.showToast('Elige la ruta que vas a realizar.', 'info');
       return;
     }
     if (!isListed(dispatchOptions.units, assignment.unitId) || !isListed(dispatchOptions.drivers, assignment.driverId)) {
@@ -231,10 +233,16 @@ export function attachDispatchScreenEvents(container, store) {
       return;
     }
 
+    const claimedRoute = getConfiguredRoutes().find((route) => route.id === claimedRouteId);
+    if (claimedRoute && isDoneToday(claimedRoute)
+      && !window.confirm(`La ruta ${claimedRoute.id} (${claimedRoute.zone}) ya se realizó hoy. ¿Quieres realizarla otra vez?`)) return;
+
     if (claimedRouteId) {
       const today = getOperationalDate();
-      saveConfiguredRoutes(assignRouteToDate(getConfiguredRoutes(), today, claimedRouteId));
-      store.applyConfiguredRoute(getScheduledRoute(today), false);
+      // A repeated route starts as a new run, not as the closed one.
+      saveConfiguredRoutes(assignRouteToDate(getConfiguredRoutes(), today, claimedRouteId)
+        .map((route) => (route.id === claimedRouteId ? { ...route, status: 'scheduled' } : route)));
+      store.applyConfiguredRoute(store.todaysRoute(), false);
     }
     const routeId = store.startRoute();
     if (!routeId) {

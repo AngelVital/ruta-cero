@@ -4,12 +4,11 @@
  * el estado compartido del panel.
  */
 import { getLatestReportReceivedAt, mergeNewReports } from '../domain/report.js';
-import { getReportsForDate, getTodaySummary } from '../domain/route.js';
+import { formatDayRouteIds, getReportsForDate, getTodaySummary } from '../domain/route.js';
 import {
   getConfiguredRoutes,
   getOperationalDate,
   getRouteForDate,
-  getScheduledRoute,
   saveConfiguredRoutes
 } from '../services/routeConfiguration.js';
 import { formatElapsedTime } from '../utils/format.js';
@@ -35,20 +34,23 @@ function updateRoutes(ctx) {
   container.querySelector('#admin-route-count').textContent = `${routes.length} rutas configuradas`;
   container.querySelector('#admin-routes-count').textContent = String(routes.length);
   container.querySelector('#admin-route-nav-count').textContent = String(routes.length);
-  const { scheduledRoute, scheduledCount, todaysReports, totalPoints, completedPoints } = getTodaySummary(routes, ctx.reports);
+  const { dayRoutes, scheduledCount, todaysReports, totalPoints, completedPoints } = getTodaySummary(routes, ctx.reports);
+  const singleRoute = dayRoutes.length === 1 ? dayRoutes[0].route : null;
 
   container.querySelector('#admin-configured-routes-count').textContent = String(routes.length);
   container.querySelector('#admin-scheduled-routes-count').textContent = `${scheduledCount} programadas hoy`;
   container.querySelector('#admin-points-done-today').textContent = String(completedPoints);
   container.querySelector('#admin-points-total-today').textContent = String(totalPoints);
   container.querySelector('#admin-reports-today-count').textContent = String(todaysReports.length);
-  container.querySelector('#admin-active-route-id').textContent = scheduledRoute?.id || 'Sin ruta';
-  container.querySelector('#admin-active-route-progress').textContent = scheduledRoute
-    ? `${scheduledRoute.statusLabel} · ${completedPoints} de ${scheduledRoute.pointIds.length} puntos atendidos hoy`
-    : 'No programada para hoy';
-  container.querySelector('#admin-selected-route-label').textContent = scheduledRoute
-    ? `Ruta de hoy: ${scheduledRoute.id} · ${scheduledRoute.zone}`
-    : 'Sin ruta programada para hoy';
+  container.querySelector('#admin-active-route-id').textContent = formatDayRouteIds(dayRoutes) || 'Sin ruta';
+  container.querySelector('#admin-active-route-progress').textContent = !dayRoutes.length
+    ? 'No programada para hoy'
+    : `${singleRoute ? singleRoute.statusLabel : `${dayRoutes.length} rutas`} · ${completedPoints} de ${totalPoints} puntos atendidos hoy`;
+  container.querySelector('#admin-selected-route-label').textContent = !dayRoutes.length
+    ? 'Sin ruta programada para hoy'
+    : singleRoute
+      ? `Ruta de hoy: ${formatDayRouteIds(dayRoutes)} · ${singleRoute.zone}`
+      : `Rutas de hoy: ${formatDayRouteIds(dayRoutes)}`;
   ctx.updateCalendar();
 }
 
@@ -355,7 +357,6 @@ async function mountAdminDashboard(container) {
     container.innerHTML = renderAdminOperations({
       user: session.user,
       routes: getConfiguredRoutes(),
-      scheduledRoute: getScheduledRoute(),
       reports,
       reportError,
       routeError,
