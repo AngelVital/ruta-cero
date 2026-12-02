@@ -4,7 +4,7 @@ import { getActiveIncidents } from '../../domain/report.js';
 import { filterReportsByMaterial, getKgByDay, getPeriodRange, summarizeReports } from '../../domain/route.js';
 import { getOperationalDate } from '../../services/routeConfiguration.js';
 import { escapeHtml, icon } from '../../utils/html.js';
-import { formatIncidentLabel, formatMaterialLabel, formatMonthTitle, formatReportDate, formatReportWeight, formatScheduledDate, parseDateKey } from './format.js';
+import { formatIncidentLabel, formatMaterialLabel, formatMonthTitle, formatReportDate, formatReportWeight, formatScheduledDate, parseDateKey, toDateKey } from './format.js';
 
 const periodTitles = {
   day: (range) => `Resumen del ${range}`,
@@ -488,6 +488,42 @@ attachBoardHover(board);
 `;
 }
 
+/**
+ * Month grid for the "Personalizado" period: the first click picks the start, the second the end
+ * (clicking the same day twice gives a one-day range). `pending` is the start awaiting its end.
+ */
+export function renderRangeCalendar(month, start, end, pending = null) {
+  const firstDay = new Date(month.getFullYear(), month.getMonth(), 1, 12);
+  const mondayOffset = (firstDay.getDay() + 6) % 7;
+  firstDay.setDate(firstDay.getDate() - mondayOffset);
+  const dayCount = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
+  const cellCount = Math.ceil((mondayOffset + dayCount) / 7) * 7;
+  const days = Array.from({ length: cellCount }, (_, index) => {
+    const date = new Date(firstDay);
+    date.setDate(firstDay.getDate() + index);
+    const key = toDateKey(date);
+    const classes = [
+      date.getMonth() !== month.getMonth() && 'is-outside-month',
+      pending ? key === pending && 'is-range-edge' : (key === start || key === end) && 'is-range-edge',
+      !pending && key > start && key < end && 'is-in-range'
+    ].filter(Boolean).join(' ');
+    return `<button type="button" class="admin-range-day ${classes}" data-range-date="${key}">${date.getDate()}</button>`;
+  }).join('');
+
+  return `
+    <div class="admin-calendar-toolbar">
+      <button type="button" class="admin-icon-button" data-range-month="-1" aria-label="Mes anterior">${icon('chevron_left')}</button>
+      <h3>${escapeHtml(formatMonthTitle(month))}</h3>
+      <button type="button" class="admin-icon-button" data-range-month="1" aria-label="Mes siguiente">${icon('chevron_right')}</button>
+    </div>
+    <div class="admin-calendar-grid admin-calendar-weekdays" aria-hidden="true">${['L', 'M', 'M', 'J', 'V', 'S', 'D'].map((day) => `<span>${day}</span>`).join('')}</div>
+    <div class="admin-calendar-grid">${days}</div>
+    <p class="admin-range-hint">${pending
+      ? `Inicio: ${escapeHtml(formatScheduledDate(pending))}. Selecciona la fecha final.`
+      : 'Selecciona la fecha de inicio y luego la final. Para un solo día, haz clic dos veces en él.'}</p>
+  `;
+}
+
 export function renderSummaryDialogShell() {
   return `
     <dialog class="admin-report-dialog" id="admin-summary-dialog" aria-labelledby="admin-summary-dialog-title">
@@ -503,8 +539,12 @@ export function renderSummaryDialogShell() {
       </header>
       <div class="admin-table-toolbar">
         <label class="admin-filter-select"><span class="sr-only">Periodo</span><select id="admin-summary-period"><option value="day">Diario</option><option value="week">Semanal</option><option value="month">Mensual</option><option value="range">Personalizado</option></select>${icon('expand_more')}</label>
-        <label class="admin-search">${icon('calendar_today')}<span id="admin-summary-date-label">Fecha</span><input type="date" id="admin-summary-date"></label>
-        <label class="admin-search" id="admin-summary-end-wrap" hidden>${icon('event')}<span>Final</span><input type="date" id="admin-summary-end"></label>
+        <label class="admin-search" id="admin-summary-date-wrap">${icon('calendar_today')}<span>Fecha</span><input type="date" id="admin-summary-date"></label>
+        <div class="admin-range-picker" id="admin-summary-range" hidden>
+          <button type="button" class="admin-search admin-range-trigger" id="admin-summary-range-trigger" aria-expanded="false">${icon('date_range')}<span id="admin-summary-range-label"></span></button>
+          <div class="admin-range-popover" id="admin-summary-range-popover" hidden></div>
+        </div>
+        <input type="hidden" id="admin-summary-end">
       </div>
       <div class="admin-report-dialog-content" id="admin-summary-content"></div>
     </dialog>
@@ -532,11 +572,60 @@ export function attachSummary(ctx) {
       : getPeriodRange(period.value, dateKey);
   };
 
+  const rangePicker = container.querySelector('#admin-summary-range');
+  const rangeTrigger = container.querySelector('#admin-summary-range-trigger');
+  const rangePopover = container.querySelector('#admin-summary-range-popover');
+  let rangeMonth = null;
+  let pendingStart = null;
+
+  const renderRangePopover = () => {
+    const [start, end] = getRange();
+    rangePopover.innerHTML = renderRangeCalendar(rangeMonth, start, end, pendingStart);
+  };
+  const setRangeOpen = (open) => {
+    rangePopover.hidden = !open;
+    rangeTrigger.setAttribute('aria-expanded', String(open));
+    pendingStart = null;
+    if (!open) return;
+    rangeMonth = parseDateKey(getRange()[0]);
+    renderRangePopover();
+  };
+
+  rangeTrigger.addEventListener('click', () => setRangeOpen(rangePopover.hidden));
+  rangePopover.addEventListener('click', (event) => {
+    const monthButton = event.target.closest('[data-range-month]');
+    if (monthButton) {
+      rangeMonth.setMonth(rangeMonth.getMonth() + Number(monthButton.dataset.rangeMonth));
+      renderRangePopover();
+      return;
+    }
+    const dayButton = event.target.closest('[data-range-date]');
+    if (!dayButton) return;
+    const key = dayButton.dataset.rangeDate;
+    if (!pendingStart) {
+      pendingStart = key;
+      renderRangePopover();
+      return;
+    }
+    [date.value, endDate.value] = [pendingStart, key].sort();
+    setRangeOpen(false);
+    update();
+  });
+  // composedPath, since a click inside the popover re-renders it and detaches the clicked node.
+  dialog.addEventListener('click', (event) => {
+    if (!rangePopover.hidden && !event.composedPath().includes(rangePicker)) setRangeOpen(false);
+  });
+  dialog.addEventListener('close', () => setRangeOpen(false));
+
   const update = () => {
     const isRange = period.value === 'range';
-    container.querySelector('#admin-summary-end-wrap').hidden = !isRange;
-    container.querySelector('#admin-summary-date-label').textContent = isRange ? 'Inicio' : 'Fecha';
+    container.querySelector('#admin-summary-date-wrap').hidden = isRange;
+    rangePicker.hidden = !isRange;
+    if (!isRange) setRangeOpen(false);
     const [start, end] = getRange();
+    container.querySelector('#admin-summary-range-label').textContent = start === end
+      ? formatScheduledDate(start)
+      : `${formatScheduledDate(start)} – ${formatScheduledDate(end)}`;
     content.innerHTML = showBoard
       ? renderSummaryBoard(ctx.reports, start, end, period.value, material)
       : renderSummary(ctx.reports, start, end, period.value, { incidents: ctx.incidents, fuelLoads: ctx.fuelLoads, fleetNames: ctx.fleetNames });
@@ -566,7 +655,6 @@ export function attachSummary(ctx) {
   });
   period.addEventListener('change', update);
   date.addEventListener('change', update);
-  endDate.addEventListener('change', update);
   // The print dialog's "Guardar como PDF" produces the file; print CSS hides everything but the summary.
   container.querySelector('#admin-summary-pdf').addEventListener('click', () => {
     // The PDF is always the document, even when the board is on screen.
