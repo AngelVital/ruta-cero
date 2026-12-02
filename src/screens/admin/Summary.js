@@ -278,7 +278,7 @@ export function renderSectionReport(section, records, start, end, fleetNames = n
       <p class="summary-doc-period" data-summary-title>${escapeHtml(range)}</p>
       <p class="summary-doc-range">Periodo: ${escapeHtml(range)} · ${rows.length} ${rows.length === 1 ? 'registro' : 'registros'}</p>
 
-      <section>
+      <section class="summary-doc-records">
         <table class="summary-doc-table">
           <thead><tr>${columns.map((column) => `<th scope="col"${numClass(column)}>${escapeHtml(column.label)}</th>`).join('')}</tr></thead>
           <tbody>${rows.map((record) => `<tr>${columns.map((column) => cell(column, column.get(record, fleetNames))).join('')}</tr>`).join('')

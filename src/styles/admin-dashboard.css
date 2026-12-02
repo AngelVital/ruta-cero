@@ -2853,6 +2853,9 @@ tr[data-route-status="completed"] .admin-progress-track span {
 .summary-doc-period { margin: 0; font-size: 15px; font-weight: 700; color: var(--admin-green); }
 .summary-doc-range { margin: 2px 0 0; color: var(--c-5b6b62); font-size: 12px; }
 .summary-doc section { margin-top: 20px; break-inside: avoid; }
+/* A section report is one long table: it starts on the first page and continues on the next (the header repeats). */
+.summary-doc .summary-doc-records { break-inside: auto; }
+.summary-doc-records tr { break-inside: avoid; }
 .summary-doc h2 { margin: 0 0 8px; font-size: 13px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; }
 
 .summary-doc-table { width: 100%; border-collapse: collapse; }
