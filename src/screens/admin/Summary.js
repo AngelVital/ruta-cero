@@ -1,17 +1,10 @@
 import { collectionPoints } from '../../data/collectionPoints.js';
 import { getIncidentTypeLabel, getSeverityLabel } from '../../domain/fieldEvents.js';
 import { getActiveIncidents } from '../../domain/report.js';
-import { filterReportsByMaterial, getKgByDay, getPeriodRange, summarizeReports } from '../../domain/route.js';
+import { filterReportsByMaterial, getKgByDay, summarizeReports } from '../../domain/route.js';
 import { getOperationalDate } from '../../services/routeConfiguration.js';
 import { escapeHtml, icon } from '../../utils/html.js';
 import { formatIncidentLabel, formatMaterialLabel, formatMonthTitle, formatReportDate, formatReportWeight, formatScheduledDate, parseDateKey, toDateKey } from './format.js';
-
-const periodTitles = {
-  day: (range) => `Resumen del ${range}`,
-  week: (range) => `Semana del ${range}`,
-  month: (range, start) => formatMonthTitle(parseDateKey(start)).replace(/^./, (first) => first.toLocaleUpperCase('es-MX')),
-  range: (range) => range
-};
 
 const issuedFormatter = new Intl.DateTimeFormat('es-MX', { dateStyle: 'long', timeStyle: 'short', timeZone: 'America/Mazatlan' });
 const percentFormatter = new Intl.NumberFormat('es-MX', { style: 'percent', maximumFractionDigits: 1 });
@@ -20,7 +13,7 @@ const litersFormatter = new Intl.NumberFormat('es-MX', { maximumFractionDigits: 
 const formatLiters = (value) => `${litersFormatter.format(Number(value) || 0)} L`;
 const pointNames = Object.fromEntries(collectionPoints.map((point) => [point.id, point.name]));
 
-export function renderSummary(reports, start, end, period = 'range', { incidents = [], fuelLoads = [], fleetNames = new Map() } = {}) {
+export function renderSummary(reports, start, end, { incidents = [], fuelLoads = [], fleetNames = new Map() } = {}) {
   const summary = summarizeReports(reports, start, end);
   const inPeriod = (records) => records
     .filter((record) => {
@@ -41,7 +34,6 @@ export function renderSummary(reports, start, end, period = 'range', { incidents
   const range = summary.start === summary.end
     ? formatScheduledDate(summary.start)
     : `${formatScheduledDate(summary.start)} – ${formatScheduledDate(summary.end)}`;
-  const title = periodTitles[period](range, summary.start);
   const materials = Object.entries(summary.materials).sort(([, a], [, b]) => b - a);
   const materialKg = materials.reduce((sum, [, kg]) => sum + kg, 0);
   const materialRows = materials.map(([material, kg]) => `
@@ -76,7 +68,7 @@ export function renderSummary(reports, start, end, period = 'range', { incidents
       </header>
 
       <h1 class="summary-doc-title">Resumen de recolección</h1>
-      <p class="summary-doc-period" data-summary-title>${escapeHtml(title)}</p>
+      <p class="summary-doc-period" data-summary-title>${escapeHtml(range)}</p>
       <p class="summary-doc-range">Periodo: ${escapeHtml(range)}</p>
 
       <section>
@@ -297,7 +289,7 @@ function renderMaterialDonut(materials, total, selected) {
 }
 
 /** Interactive view of the same period: KPI tiles, kg per day and kg per container; a material bar filters the rest. */
-export function renderSummaryBoard(reports, start, end, period = 'range', material = '') {
+export function renderSummaryBoard(reports, start, end, material = '') {
   const all = summarizeReports(reports, start, end);
   const summary = material ? summarizeReports(filterReportsByMaterial(all.reports, material), start, end) : all;
   const range = all.start === all.end
@@ -335,12 +327,12 @@ export function renderSummaryBoard(reports, start, end, period = 'range', materi
       <header class="summary-board-header">
         <div>
           <h1 class="summary-doc-title">Tablero de recolección</h1>
-          <p class="summary-doc-period">${escapeHtml(periodTitles[period](range, all.start))}</p>
+          <p class="summary-doc-period">${escapeHtml(range)}</p>
         </div>
         ${material ? `<button type="button" class="board-filter-chip" data-board-material="">${escapeHtml(formatMaterialLabel(material))}${icon('close')}<span class="sr-only">Quitar filtro</span></button>` : ''}
       </header>
 
-      ${all.reports.length ? '' : `<p class="board-card board-empty-period">${icon('info')}No hay reportes en este periodo. Elige otra fecha o un periodo semanal o mensual.</p>`}
+      ${all.reports.length ? '' : `<p class="board-card board-empty-period">${icon('info')}No hay reportes en este periodo. Elige otro rango de fechas en el calendario.</p>`}
 
       <div class="board-kpis">
         ${kpis.map(([name, label, value]) => `<div class="board-kpi">${icon(name)}<span>${escapeHtml(label)}</span><strong>${escapeHtml(String(value))}</strong></div>`).join('')}
@@ -429,9 +421,9 @@ async function inlineFontUrls(cssText, base) {
  * Standalone HTML of the board for the period, to send to someone without panel access. Holds only that period's
  * totals: the unfiltered board plus one pre-rendered copy per material, swapped on click, so no report data is embedded.
  */
-export function buildBoardExport(reports, start, end, period, css) {
+export function buildBoardExport(reports, start, end, css) {
   const materials = Object.keys(summarizeReports(reports, start, end).materials);
-  const variants = ['', ...materials].map((material) => [material, renderSummaryBoard(reports, start, end, period, material)]);
+  const variants = ['', ...materials].map((material) => [material, renderSummaryBoard(reports, start, end, material)]);
   const title = `Tablero de recolección ${start === end ? start : `${start} – ${end}`}`;
   return `<!doctype html>
 <html lang="es">
@@ -489,7 +481,7 @@ attachBoardHover(board);
 }
 
 /**
- * Month grid for the "Personalizado" period: the first click picks the start, the second the end
+ * Month grid for the summary's date range: the first click picks the start, the second the end
  * (clicking the same day twice gives a one-day range). `pending` is the start awaiting its end.
  */
 export function renderRangeCalendar(month, start, end, pending = null) {
@@ -538,12 +530,11 @@ export function renderSummaryDialogShell() {
         </div>
       </header>
       <div class="admin-table-toolbar">
-        <label class="admin-filter-select"><span class="sr-only">Periodo</span><select id="admin-summary-period"><option value="day">Diario</option><option value="week">Semanal</option><option value="month">Mensual</option><option value="range">Personalizado</option></select>${icon('expand_more')}</label>
-        <label class="admin-search" id="admin-summary-date-wrap">${icon('calendar_today')}<span>Fecha</span><input type="date" id="admin-summary-date"></label>
-        <div class="admin-range-picker" id="admin-summary-range" hidden>
+        <div class="admin-range-picker" id="admin-summary-range">
           <button type="button" class="admin-search admin-range-trigger" id="admin-summary-range-trigger" aria-expanded="false">${icon('date_range')}<span id="admin-summary-range-label"></span></button>
           <div class="admin-range-popover" id="admin-summary-range-popover" hidden></div>
         </div>
+        <input type="hidden" id="admin-summary-date">
         <input type="hidden" id="admin-summary-end">
       </div>
       <div class="admin-report-dialog-content" id="admin-summary-content"></div>
@@ -551,11 +542,10 @@ export function renderSummaryDialogShell() {
   `;
 }
 
-/** "Generar resumen": daily, Monday–Sunday, calendar-month or custom-range totals from the loaded report history. */
+/** "Generar resumen": totals for the date range picked on the calendar, from the loaded report history. */
 export function attachSummary(ctx) {
   const { container } = ctx;
   const dialog = container.querySelector('#admin-summary-dialog');
-  const period = container.querySelector('#admin-summary-period');
   const date = container.querySelector('#admin-summary-date');
   const endDate = container.querySelector('#admin-summary-end');
   if (!dialog) return;
@@ -567,9 +557,7 @@ export function attachSummary(ctx) {
   const getRange = () => {
     const dateKey = date.value || getOperationalDate();
     // ISO date keys compare as strings; sort so a reversed selection still works.
-    return period.value === 'range'
-      ? [dateKey, endDate.value || dateKey].sort()
-      : getPeriodRange(period.value, dateKey);
+    return [dateKey, endDate.value || dateKey].sort();
   };
 
   const rangePicker = container.querySelector('#admin-summary-range');
@@ -618,17 +606,13 @@ export function attachSummary(ctx) {
   dialog.addEventListener('close', () => setRangeOpen(false));
 
   const update = () => {
-    const isRange = period.value === 'range';
-    container.querySelector('#admin-summary-date-wrap').hidden = isRange;
-    rangePicker.hidden = !isRange;
-    if (!isRange) setRangeOpen(false);
     const [start, end] = getRange();
     container.querySelector('#admin-summary-range-label').textContent = start === end
       ? formatScheduledDate(start)
       : `${formatScheduledDate(start)} – ${formatScheduledDate(end)}`;
     content.innerHTML = showBoard
-      ? renderSummaryBoard(ctx.reports, start, end, period.value, material)
-      : renderSummary(ctx.reports, start, end, period.value, { incidents: ctx.incidents, fuelLoads: ctx.fuelLoads, fleetNames: ctx.fleetNames });
+      ? renderSummaryBoard(ctx.reports, start, end, material)
+      : renderSummary(ctx.reports, start, end, { incidents: ctx.incidents, fuelLoads: ctx.fuelLoads, fleetNames: ctx.fleetNames });
     boardToggle.setAttribute('aria-pressed', String(showBoard));
     boardToggle.innerHTML = showBoard
       ? `${icon('description')}<span>Ver documento</span>`
@@ -653,7 +637,6 @@ export function attachSummary(ctx) {
     update();
     dialog.showModal();
   });
-  period.addEventListener('change', update);
   date.addEventListener('change', update);
   // The print dialog's "Guardar como PDF" produces the file; print CSS hides everything but the summary.
   container.querySelector('#admin-summary-pdf').addEventListener('click', () => {
@@ -688,7 +671,7 @@ export function attachSummary(ctx) {
         return [];
       }
     }))).join('\n');
-    downloadFile(buildBoardExport(ctx.reports, start, end, period.value, css), 'text/html;charset=utf-8', `tablero-ruta-cero-${start}_${end}.html`);
+    downloadFile(buildBoardExport(ctx.reports, start, end, css), 'text/html;charset=utf-8', `tablero-ruta-cero-${start}_${end}.html`);
   });
   dialog.querySelector('.admin-report-dialog-close').addEventListener('click', () => dialog.close());
   dialog.addEventListener('click', (event) => {

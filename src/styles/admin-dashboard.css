@@ -2757,7 +2757,7 @@ tr[data-route-status="completed"] .admin-progress-track span {
 
 .admin-search[hidden] { display: none; }
 
-/* "Personalizado" period: two-click range calendar. */
+/* Summary date range: two-click calendar. */
 .admin-range-picker { position: relative; flex: 1 1 310px; max-width: 430px; }
 .admin-range-picker[hidden] { display: none; }
 .admin-range-trigger { width: 100%; max-width: none; border-radius: 10px; color: var(--c-1f3027); font-size: 12px; cursor: pointer; }

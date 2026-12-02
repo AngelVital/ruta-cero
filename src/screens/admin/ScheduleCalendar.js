@@ -156,12 +156,11 @@ export function attachScheduleCalendar(ctx, { saveRouteSchedule }) {
     }
 
     if (event.target.closest('[data-calendar-summary]')) {
-      // Reuses the summary dialog: a custom range covering just the selected day.
-      const period = ctx.container.querySelector('#admin-summary-period');
-      ctx.container.querySelector('#admin-summary-date').value = ctx.selectedScheduleDate;
+      // Reuses the summary dialog: a range covering just the selected day.
+      const date = ctx.container.querySelector('#admin-summary-date');
+      date.value = ctx.selectedScheduleDate;
       ctx.container.querySelector('#admin-summary-end').value = ctx.selectedScheduleDate;
-      period.value = 'range';
-      period.dispatchEvent(new Event('change'));
+      date.dispatchEvent(new Event('change'));
       ctx.container.querySelector('#admin-summary-dialog').showModal();
       return;
     }

@@ -111,22 +111,6 @@ export function upsertRoute(routes, { routeId, zone, pointIds }) {
     : route);
 }
 
-/** First and last 'YYYY-MM-DD' of the day, Monday–Sunday week or month that contains dateKey. */
-export function getPeriodRange(period, dateKey) {
-  if (period === 'month') {
-    const [year, month] = dateKey.split('-').map(Number);
-    return [`${dateKey.slice(0, 7)}-01`, new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10)];
-  }
-  if (period === 'week') {
-    const day = new Date(`${dateKey}T12:00:00Z`);
-    day.setUTCDate(day.getUTCDate() - ((day.getUTCDay() + 6) % 7));
-    const start = day.toISOString().slice(0, 10);
-    day.setUTCDate(day.getUTCDate() + 6);
-    return [start, day.toISOString().slice(0, 10)];
-  }
-  return [dateKey, dateKey];
-}
-
 /** Visit reports between two 'YYYY-MM-DD' keys (inclusive): total kg, kg per material and per container, routes. */
 export function summarizeReports(reports, start, end) {
   const periodReports = reports.filter((report) => {

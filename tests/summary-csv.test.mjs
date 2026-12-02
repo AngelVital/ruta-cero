@@ -23,7 +23,7 @@ test('el tablero exportado es un HTML independiente con una versión por materia
     { id: 'r1', created_at: '2026-10-20T18:00:00Z', container_id: 'C1', materials: ['plastico', 'carton'], material_weights: { plastico: 2.5, carton: 4 }, collected_kg: 6.5 },
     { id: 'r2', created_at: '2026-10-21T18:00:00Z', container_id: 'C2', materials: ['papel'], material_weights: { papel: 3 }, collected_kg: 3, incident_comments: 'no debe salir' }
   ];
-  const html = buildBoardExport(reports, '2026-10-19', '2026-10-25', 'week', '.x{}');
+  const html = buildBoardExport(reports, '2026-10-19', '2026-10-25', '.x{}');
   assert.match(html, /^<!doctype html>/);
   for (const material of ['', 'plastico', 'carton', 'papel']) assert.match(html, new RegExp(`<template data-material="${material}">`));
   assert.doesNotMatch(html, /no debe salir/);
@@ -35,7 +35,7 @@ test('el tablero exportado es un HTML independiente con una versión por materia
 test('el resumen muestra el nombre de la unidad y no su id', async () => {
   const { renderSummary } = await import('../src/screens/admin/Summary.js');
   const record = { unit_id: 'U-001', created_at: '2026-10-20T18:00:00Z' };
-  const html = renderSummary([], '2026-10-20', '2026-10-20', 'day', {
+  const html = renderSummary([], '2026-10-20', '2026-10-20', {
     incidents: [record], fuelLoads: [record], fleetNames: new Map([['U-001', 'Camión Azul']])
   });
   assert.equal(html.split('Camión Azul').length, 3);
