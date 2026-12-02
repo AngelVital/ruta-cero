@@ -6,6 +6,9 @@ import { formatReportDate, renderCrewMeta } from './format.js';
 const moneyFormatter = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' });
 const numberFormatter = new Intl.NumberFormat('es-MX', { maximumFractionDigits: 1 });
 
+// The tables list the newest records only (the lists come newest first); reports and the calendar use them all.
+const tableLimit = 100;
+
 const formatOptional = (value, format) => (value === null || value === undefined ? '—' : format(Number(value)));
 
 function renderMapLink({ latitude, longitude }) {
@@ -20,7 +23,7 @@ export function renderIncidentRows(incidents) {
   }
 
   // Severity reuses the fill-level badge colors: low green, medium amber, high red.
-  return incidents.map((incident, index) => `
+  return incidents.slice(0, tableLimit).map((incident, index) => `
     <tr>
       <td><time datetime="${escapeHtml(incident.created_at)}">${escapeHtml(formatReportDate(incident.created_at))}</time></td>
       <td><span class="admin-route-id">${escapeHtml(incident.unit_id || '—')}</span></td>
@@ -38,7 +41,7 @@ export function renderFuelRows(fuelLoads) {
     return '<tr><td colspan="6">Todavía no hay cargas registradas.</td></tr>';
   }
 
-  return fuelLoads.map((load, index) => `
+  return fuelLoads.slice(0, tableLimit).map((load, index) => `
     <tr>
       <td><time datetime="${escapeHtml(load.created_at)}">${escapeHtml(formatReportDate(load.created_at))}</time></td>
       <td><span class="admin-route-id">${escapeHtml(load.unit_id || '—')}</span></td>
@@ -50,14 +53,14 @@ export function renderFuelRows(fuelLoads) {
   `).join('');
 }
 
-const countResults = (results, value) => inspectionKeys.filter((key) => results?.[key] === value).length;
+export const countResults =(results, value) => inspectionKeys.filter((key) => results?.[key] === value).length;
 
 export function renderInspectionRows(inspections) {
   if (!inspections.length) {
     return '<tr><td colspan="7">Todavía no hay inspecciones registradas.</td></tr>';
   }
 
-  return inspections.map((inspection, index) => `
+  return inspections.slice(0, tableLimit).map((inspection, index) => `
     <tr>
       <td><time datetime="${escapeHtml(inspection.created_at)}">${escapeHtml(formatReportDate(inspection.created_at))}</time></td>
       <td><span class="admin-route-id">${escapeHtml(inspection.unit_id || '—')}</span></td>
@@ -101,7 +104,7 @@ export function renderClosureRows(closures) {
     return '<tr><td colspan="4">Todavía no hay cierres de ruta registrados.</td></tr>';
   }
 
-  return closures.map((closure, index) => `
+  return closures.slice(0, tableLimit).map((closure, index) => `
     <tr>
       <td><time datetime="${escapeHtml(closure.created_at)}">${escapeHtml(formatReportDate(closure.created_at))}</time></td>
       <td><span class="admin-route-id">${escapeHtml(closure.unit_id || '—')}</span></td>

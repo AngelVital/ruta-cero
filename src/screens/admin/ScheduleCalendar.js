@@ -64,7 +64,6 @@ export function renderRouteScheduleCalendar(routes, selectedDate, displayedMonth
     `).join('')
     : '<li class="admin-calendar-reports-empty">No hay reportes registrados para este día.</li>';
   // Indexes point into the full lists so the item click can open the shared field-event dialog.
-  // shortcut: only the latest 100 records of each kind are loaded (recentFieldEventLimit), fetch by date once older days matter.
   const eventsHtml = Object.entries({ incidents, fuelLoads }).map(([kind, records]) => {
     const { title, empty, label } = eventLists[kind];
     const dayEvents = records

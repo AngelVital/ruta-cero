@@ -1,9 +1,11 @@
+import { getFillLevelLabel } from '../../components/CapacityMeter.js';
 import { collectionPoints } from '../../data/collectionPoints.js';
 import { getIncidentTypeLabel, getSeverityLabel } from '../../domain/fieldEvents.js';
 import { getActiveIncidents } from '../../domain/report.js';
 import { filterReportsByMaterial, getKgByDay, summarizeReports } from '../../domain/route.js';
 import { getOperationalDate } from '../../services/routeConfiguration.js';
 import { escapeHtml, icon } from '../../utils/html.js';
+import { countResults } from './FieldEvents.js';
 import { formatIncidentLabel, formatMaterialLabel, formatMonthTitle, formatReportDate, formatReportWeight, formatScheduledDate, parseDateKey, toDateKey } from './format.js';
 
 const issuedFormatter = new Intl.DateTimeFormat('es-MX', { dateStyle: 'long', timeStyle: 'short', timeZone: 'America/Mazatlan' });
@@ -13,16 +15,31 @@ const litersFormatter = new Intl.NumberFormat('es-MX', { maximumFractionDigits: 
 const formatLiters = (value) => `${litersFormatter.format(Number(value) || 0)} L`;
 const pointNames = Object.fromEntries(collectionPoints.map((point) => [point.id, point.name]));
 
+/** Records whose operational day falls in [start, end], oldest first. */
+const inPeriod = (records, start, end) => records
+  .filter((record) => {
+    const day = getOperationalDate(new Date(record.created_at));
+    return day >= start && day <= end;
+  })
+  .sort((a, b) => a.created_at.localeCompare(b.created_at));
+
+const formatRange = (start, end) => (start === end
+  ? formatScheduledDate(start)
+  : `${formatScheduledDate(start)} – ${formatScheduledDate(end)}`);
+
+const docHeader = () => `
+      <header class="summary-doc-header">
+        <div class="summary-doc-brand" role="img" aria-label="Ruta Cero">
+          <img class="summary-doc-logo-light" src="/logo.svg" alt="">
+          <img class="summary-doc-logo-dark" src="/logo-light.svg" alt="">
+        </div>
+        <div class="summary-doc-issued"><span>Fecha de emisión</span><strong>${escapeHtml(issuedFormatter.format(new Date()))}</strong></div>
+      </header>`;
+
 export function renderSummary(reports, start, end, { incidents = [], fuelLoads = [], fleetNames = new Map() } = {}) {
   const summary = summarizeReports(reports, start, end);
-  const inPeriod = (records) => records
-    .filter((record) => {
-      const day = getOperationalDate(new Date(record.created_at));
-      return day >= summary.start && day <= summary.end;
-    })
-    .sort((a, b) => a.created_at.localeCompare(b.created_at));
-  const periodIncidents = inPeriod(incidents);
-  const periodFuel = inPeriod(fuelLoads);
+  const periodIncidents = inPeriod(incidents, start, end);
+  const periodFuel = inPeriod(fuelLoads, start, end);
   const fuelLiters = periodFuel.reduce((sum, load) => sum + (Number(load.liters) || 0), 0);
   const fuelAmount = periodFuel.reduce((sum, load) => sum + (Number(load.amount) || 0), 0);
   const incidentRows = periodIncidents.map((incident) => `
@@ -31,9 +48,7 @@ export function renderSummary(reports, start, end, { incidents = [], fuelLoads =
   const fuelRows = periodFuel.map((load) => `
       <tr><td>${escapeHtml(formatReportDate(load.created_at))}</td><td>${escapeHtml(fleetNames.get(load.unit_id) || '—')}</td><td>${escapeHtml(load.route_id || '—')}</td><td class="num">${escapeHtml(formatLiters(load.liters))}</td><td class="num">${load.amount === null || load.amount === undefined ? '—' : escapeHtml(moneyFormatter.format(Number(load.amount)))}</td></tr>
     `).join('') || '<tr><td colspan="5">Sin cargas de combustible en este periodo.</td></tr>';
-  const range = summary.start === summary.end
-    ? formatScheduledDate(summary.start)
-    : `${formatScheduledDate(summary.start)} – ${formatScheduledDate(summary.end)}`;
+  const range = formatRange(start, end);
   const materials = Object.entries(summary.materials).sort(([, a], [, b]) => b - a);
   const materialKg = materials.reduce((sum, [, kg]) => sum + kg, 0);
   const materialRows = materials.map(([material, kg]) => `
@@ -59,13 +74,7 @@ export function renderSummary(reports, start, end, { incidents = [], fuelLoads =
 
   return `
     <article class="summary-doc">
-      <header class="summary-doc-header">
-        <div class="summary-doc-brand" role="img" aria-label="Ruta Cero">
-          <img class="summary-doc-logo-light" src="/logo.svg" alt="">
-          <img class="summary-doc-logo-dark" src="/logo-light.svg" alt="">
-        </div>
-        <div class="summary-doc-issued"><span>Fecha de emisión</span><strong>${escapeHtml(issuedFormatter.format(new Date()))}</strong></div>
-      </header>
+      ${docHeader()}
 
       <h1 class="summary-doc-title">Resumen de recolección</h1>
       <p class="summary-doc-period" data-summary-title>${escapeHtml(range)}</p>
@@ -179,6 +188,121 @@ export function buildSummaryCsv(reports, start, end) {
   });
   // The BOM makes Excel read the file as UTF-8 (accents).
   return `﻿${[header, ...rows].map((row) => row.map(csvCell).join(',')).join('\r\n')}\r\n`;
+}
+
+// Columns of each section's report: `get` gives the raw value (also the CSV cell), `format` its text in the document,
+// `sum` adds a total row, `csv` overrides the CSV cell.
+const nameOf = (id, names) => (id ? names.get(id) || id : null);
+const dateColumn = { label: 'Fecha', get: (record) => record.created_at, format: formatReportDate, csv: (value) => csvDateTimeFormatter.format(new Date(value)) };
+const routeColumn = { label: 'Ruta', get: (record) => record.route_id };
+const crewColumns = [
+  { label: 'Unidad', get: (record, names) => nameOf(record.unit_id, names) },
+  { label: 'Operador', get: (record, names) => nameOf(record.driver_id, names) },
+  { label: 'Auxiliar', get: (record, names) => nameOf(record.assistant_id, names) }
+];
+const optionalNumber = (value) => (value === null || value === undefined ? null : Number(value));
+
+/** One report per panel section; `records` names the ctx list it reads. */
+export const sectionReports = {
+  reports: {
+    title: 'Reportes de contenedores',
+    records: 'reports',
+    columns: [
+      dateColumn,
+      { label: 'Contenedor', get: (report) => report.container_id },
+      { label: 'Punto', get: (report) => pointNames[report.container_id] },
+      routeColumn,
+      { label: 'Llenado', get: (report) => getFillLevelLabel(report.fill_level) },
+      { label: 'Recolectado', get: (report) => Number(report.collected_kg) || 0, format: formatReportWeight, sum: true },
+      { label: 'Materiales', get: (report) => (Array.isArray(report.materials) ? report.materials : []).map(formatMaterialLabel).join(', ') },
+      { label: 'Incidencias', get: (report) => getActiveIncidents(report.incidents).map(formatIncidentLabel).join('; ') }
+    ]
+  },
+  incidents: {
+    title: 'Incidencias',
+    records: 'incidents',
+    columns: [
+      dateColumn, ...crewColumns, routeColumn,
+      { label: 'Contenedor', get: (incident) => incident.stop_id },
+      { label: 'Tipo', get: (incident) => getIncidentTypeLabel(incident.incident_type) },
+      { label: 'Gravedad', get: (incident) => getSeverityLabel(incident.severity) },
+      { label: 'Descripción', get: (incident) => incident.description }
+    ]
+  },
+  fuel: {
+    title: 'Cargas de combustible',
+    records: 'fuelLoads',
+    columns: [
+      dateColumn, ...crewColumns, routeColumn,
+      { label: 'Litros', get: (load) => Number(load.liters) || 0, format: formatLiters, sum: true },
+      { label: 'Importe', get: (load) => optionalNumber(load.amount), format: (value) => moneyFormatter.format(value), sum: true }
+    ]
+  },
+  inspections: {
+    title: 'Inspecciones 360°',
+    records: 'inspections',
+    columns: [
+      dateColumn, ...crewColumns, routeColumn,
+      { label: 'Combustible al salir', get: (inspection) => optionalNumber(inspection.fuel_liters), format: formatLiters },
+      { label: 'Regular', get: (inspection) => countResults(inspection.results, 'REGULAR'), sum: true },
+      { label: 'Mal', get: (inspection) => countResults(inspection.results, 'MAL'), sum: true }
+    ]
+  },
+  closures: {
+    title: 'Cierres de ruta',
+    records: 'closures',
+    columns: [dateColumn, ...crewColumns, routeColumn]
+  }
+};
+
+const isEmpty = (value) => value === null || value === undefined || value === '';
+
+/** Printable document with one section's records in [start, end]. */
+export function renderSectionReport(section, records, start, end, fleetNames = new Map()) {
+  const { title, columns } = sectionReports[section];
+  const rows = inPeriod(records, start, end);
+  const range = formatRange(start, end);
+  const numClass = (column) => (column.sum || column.format === formatLiters ? ' class="num"' : '');
+  const cell = (column, value) => `<td${numClass(column)}>${escapeHtml(isEmpty(value) ? '—' : (column.format || String)(value))}</td>`;
+  const total = columns.some((column) => column.sum)
+    ? `<tfoot><tr><th scope="row">Total</th>${columns.slice(1).map((column) => (column.sum
+      ? cell(column, rows.reduce((sum, record) => sum + (Number(column.get(record, fleetNames)) || 0), 0))
+      : '<td></td>')).join('')}</tr></tfoot>`
+    : '';
+
+  return `
+    <article class="summary-doc">
+      ${docHeader()}
+
+      <h1 class="summary-doc-title">${escapeHtml(title)}</h1>
+      <p class="summary-doc-period" data-summary-title>${escapeHtml(range)}</p>
+      <p class="summary-doc-range">Periodo: ${escapeHtml(range)} · ${rows.length} ${rows.length === 1 ? 'registro' : 'registros'}</p>
+
+      <section>
+        <table class="summary-doc-table">
+          <thead><tr>${columns.map((column) => `<th scope="col"${numClass(column)}>${escapeHtml(column.label)}</th>`).join('')}</tr></thead>
+          <tbody>${rows.map((record) => `<tr>${columns.map((column) => cell(column, column.get(record, fleetNames))).join('')}</tr>`).join('')
+            || `<tr><td colspan="${columns.length}">Sin registros en este periodo.</td></tr>`}</tbody>
+          ${total}
+        </table>
+      </section>
+
+      <footer class="summary-doc-signatures">
+        <div><span></span>Elaboró</div>
+        <div><span></span>Revisó</div>
+      </footer>
+    </article>
+  `;
+}
+
+/** Same rows as renderSectionReport, as CSV with plain values. */
+export function buildSectionCsv(section, records, start, end, fleetNames = new Map()) {
+  const { columns } = sectionReports[section];
+  const rows = inPeriod(records, start, end).map((record) => columns.map((column) => {
+    const value = column.get(record, fleetNames);
+    return column.csv && !isEmpty(value) ? column.csv(value) : value;
+  }));
+  return `﻿${[columns.map((column) => column.label), ...rows].map((row) => row.map(csvCell).join(',')).join('\r\n')}\r\n`;
 }
 
 const percentOf = (value, max) => (max ? (value / max) * 100 : 0);
@@ -520,7 +644,7 @@ export function renderSummaryDialogShell() {
   return `
     <dialog class="admin-report-dialog" id="admin-summary-dialog" aria-labelledby="admin-summary-dialog-title">
       <header class="admin-report-dialog-header">
-        <div><div class="admin-section-kicker">REPORTES DE CONTENEDORES</div><h2 id="admin-summary-dialog-title">Resumen de recolección</h2></div>
+        <div><div class="admin-section-kicker" id="admin-summary-dialog-kicker">REPORTES DE CONTENEDORES</div><h2 id="admin-summary-dialog-title">Resumen de recolección</h2></div>
         <div class="admin-report-actions">
           <button class="admin-button" type="button" id="admin-summary-board-toggle" aria-pressed="false">${icon('dashboard')}<span>Tablero interactivo</span></button>
           <button class="admin-button" type="button" id="admin-summary-pdf">${icon('picture_as_pdf')}<span>Exportar PDF</span></button>
@@ -534,6 +658,7 @@ export function renderSummaryDialogShell() {
           <button type="button" class="admin-search admin-range-trigger" id="admin-summary-range-trigger" aria-expanded="false">${icon('date_range')}<span id="admin-summary-range-label"></span></button>
           <div class="admin-range-popover" id="admin-summary-range-popover" hidden></div>
         </div>
+        <button type="button" class="admin-button" id="admin-summary-all" aria-pressed="false">${icon('select_all')}<span>Todos los registros</span></button>
         <input type="hidden" id="admin-summary-date">
         <input type="hidden" id="admin-summary-end">
       </div>
@@ -551,10 +676,27 @@ export function attachSummary(ctx) {
   if (!dialog) return;
   const content = container.querySelector('#admin-summary-content');
   const boardToggle = container.querySelector('#admin-summary-board-toggle');
+  const boardExport = container.querySelector('#admin-summary-board-export');
+  const allButton = container.querySelector('#admin-summary-all');
   let showBoard = false;
   let material = '';
+  // '' is the full summary; otherwise a key of sectionReports.
+  let scope = '';
+  let allRecords = false;
+
+  const scopeRecords = () => (scope
+    ? ctx[sectionReports[scope].records]
+    : [...ctx.reports, ...ctx.incidents, ...ctx.fuelLoads]);
 
   const getRange = () => {
+    if (allRecords) {
+      const today = getOperationalDate();
+      const first = scopeRecords().reduce((min, record) => {
+        const day = getOperationalDate(new Date(record.created_at));
+        return day < min ? day : min;
+      }, today);
+      return [first, today];
+    }
     const dateKey = date.value || getOperationalDate();
     // ISO date keys compare as strings; sort so a reversed selection still works.
     return [dateKey, endDate.value || dateKey].sort();
@@ -596,6 +738,7 @@ export function attachSummary(ctx) {
       return;
     }
     [date.value, endDate.value] = [pendingStart, key].sort();
+    allRecords = false;
     setRangeOpen(false);
     update();
   });
@@ -607,12 +750,18 @@ export function attachSummary(ctx) {
 
   const update = () => {
     const [start, end] = getRange();
-    container.querySelector('#admin-summary-range-label').textContent = start === end
-      ? formatScheduledDate(start)
-      : `${formatScheduledDate(start)} – ${formatScheduledDate(end)}`;
-    content.innerHTML = showBoard
-      ? renderSummaryBoard(ctx.reports, start, end, material)
-      : renderSummary(ctx.reports, start, end, { incidents: ctx.incidents, fuelLoads: ctx.fuelLoads, fleetNames: ctx.fleetNames });
+    container.querySelector('#admin-summary-range-label').textContent = formatRange(start, end);
+    allButton.setAttribute('aria-pressed', String(allRecords));
+    container.querySelector('#admin-summary-dialog-kicker').textContent = scope ? 'REPORTE DE SECCIÓN' : 'REPORTES DE CONTENEDORES';
+    container.querySelector('#admin-summary-dialog-title').textContent = scope ? sectionReports[scope].title : 'Resumen de recolección';
+    // The board covers only the full summary.
+    boardToggle.hidden = Boolean(scope);
+    boardExport.hidden = Boolean(scope);
+    content.innerHTML = scope
+      ? renderSectionReport(scope, scopeRecords(), start, end, ctx.fleetNames)
+      : showBoard
+        ? renderSummaryBoard(ctx.reports, start, end, material)
+        : renderSummary(ctx.reports, start, end, { incidents: ctx.incidents, fuelLoads: ctx.fuelLoads, fleetNames: ctx.fleetNames });
     boardToggle.setAttribute('aria-pressed', String(showBoard));
     boardToggle.innerHTML = showBoard
       ? `${icon('description')}<span>Ver documento</span>`
@@ -631,11 +780,22 @@ export function attachSummary(ctx) {
   });
   attachBoardHover(content);
 
-  container.querySelector('#btn-generate-summary')?.addEventListener('click', () => {
+  const open = (section) => {
+    scope = section;
+    showBoard = false;
     if (!date.value) date.value = getOperationalDate();
     if (!endDate.value) endDate.value = date.value;
     update();
     dialog.showModal();
+  };
+  container.querySelector('#btn-generate-summary')?.addEventListener('click', () => open(''));
+  container.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-section-report]');
+    if (button) open(button.dataset.sectionReport);
+  });
+  allButton.addEventListener('click', () => {
+    allRecords = !allRecords;
+    update();
   });
   date.addEventListener('change', update);
   // The print dialog's "Guardar como PDF" produces the file; print CSS hides everything but the summary.
@@ -646,7 +806,7 @@ export function attachSummary(ctx) {
       update();
     }
     const pageTitle = document.title;
-    document.title = `Resumen Ruta Cero ${container.querySelector('[data-summary-title]').textContent}`;
+    document.title = `${container.querySelector('#admin-summary-dialog-title').textContent} Ruta Cero ${container.querySelector('[data-summary-title]').textContent}`;
     document.body.classList.add('is-printing-summary');
     window.addEventListener('afterprint', () => {
       document.body.classList.remove('is-printing-summary');
@@ -656,6 +816,10 @@ export function attachSummary(ctx) {
   });
   container.querySelector('#admin-summary-csv').addEventListener('click', () => {
     const [start, end] = getRange();
+    if (scope) {
+      downloadFile(buildSectionCsv(scope, scopeRecords(), start, end, ctx.fleetNames), 'text/csv;charset=utf-8', `ruta-cero-${scope}-${start}_${end}.csv`);
+      return;
+    }
     downloadFile(buildSummaryCsv(ctx.reports, start, end), 'text/csv;charset=utf-8', `ruta-cero-reportes-${start}_${end}.csv`);
   });
   container.querySelector('#admin-summary-board-export').addEventListener('click', async () => {

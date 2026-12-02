@@ -451,51 +451,36 @@ export async function insertRouteCompletion(completion, { id, createdAt, crew } 
 }
 
 // Admin lists leave the photos out (they weigh ~100 KB each); fetchFieldEventPhotos loads them on demand.
-const recentFieldEventLimit = 100;
+/** Every row of a field-event table, newest first, in pages (Supabase caps a response at 1000 rows). */
+async function fetchAllFieldEvents(table, columns) {
+  const client = requireSupabase();
+  const pageSize = 1000;
+  const rows = [];
+  for (let from = 0; ; from += pageSize) {
+    const { data, error } = await client
+      .from(table)
+      .select(columns)
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: true })
+      .range(from, from + pageSize - 1);
 
-export async function fetchAdminIncidentReports() {
-  const { data, error } = await requireSupabase()
-    .from('incident_reports')
-    .select('id, route_id, unit_id, driver_id, assistant_id, stop_id, incident_type, severity, description, latitude, longitude, created_at')
-    .order('created_at', { ascending: false })
-    .limit(recentFieldEventLimit);
-
-  if (error) throw error;
-  return data;
+    if (error) throw error;
+    rows.push(...data);
+    if (data.length < pageSize) return rows;
+  }
 }
 
-export async function fetchAdminFuelLoads() {
-  const { data, error } = await requireSupabase()
-    .from('fuel_loads')
-    .select('id, route_id, unit_id, driver_id, assistant_id, liters, amount, latitude, longitude, created_at')
-    .order('created_at', { ascending: false })
-    .limit(recentFieldEventLimit);
+export const fetchAdminIncidentReports = () => fetchAllFieldEvents('incident_reports',
+  'id, route_id, unit_id, driver_id, assistant_id, stop_id, incident_type, severity, description, latitude, longitude, created_at');
 
-  if (error) throw error;
-  return data;
-}
+export const fetchAdminFuelLoads = () => fetchAllFieldEvents('fuel_loads',
+  'id, route_id, unit_id, driver_id, assistant_id, liters, amount, latitude, longitude, created_at');
 
-export async function fetchAdminDispatchInspections() {
-  const { data, error } = await requireSupabase()
-    .from('dispatch_inspections')
-    .select('id, route_id, unit_id, driver_id, assistant_id, results, comments, fuel_liters, created_at')
-    .order('created_at', { ascending: false })
-    .limit(recentFieldEventLimit);
+export const fetchAdminDispatchInspections = () => fetchAllFieldEvents('dispatch_inspections',
+  'id, route_id, unit_id, driver_id, assistant_id, results, comments, fuel_liters, created_at');
 
-  if (error) throw error;
-  return data;
-}
-
-export async function fetchAdminRouteCompletions() {
-  const { data, error } = await requireSupabase()
-    .from('route_completions')
-    .select('id, route_id, unit_id, driver_id, assistant_id, created_at')
-    .order('created_at', { ascending: false })
-    .limit(recentFieldEventLimit);
-
-  if (error) throw error;
-  return data;
-}
+export const fetchAdminRouteCompletions = () => fetchAllFieldEvents('route_completions',
+  'id, route_id, unit_id, driver_id, assistant_id, created_at');
 
 /** Photos of one container report as { initialExterior: url, … }; the list leaves them out. */
 export async function fetchContainerReportPhotos(id) {

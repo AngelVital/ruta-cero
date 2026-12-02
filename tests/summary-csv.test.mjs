@@ -41,3 +41,20 @@ test('el resumen muestra el nombre de la unidad y no su id', async () => {
   assert.equal(html.split('Camión Azul').length, 3);
   assert.doesNotMatch(html, /U-001/);
 });
+
+test('el reporte de una sección filtra por fechas y suma sus totales', async () => {
+  const { buildSectionCsv, renderSectionReport } = await import('../src/screens/admin/Summary.js');
+  const loads = [
+    { id: 'f1', created_at: '2026-10-20T18:00:00Z', unit_id: 'U1', route_id: 'R1', liters: 40, amount: 1000 },
+    { id: 'f2', created_at: '2026-10-21T18:00:00Z', unit_id: 'U2', liters: 10.5, amount: null },
+    { id: 'f3', created_at: '2026-09-01T18:00:00Z', unit_id: 'U1', liters: 99, amount: 99 }
+  ];
+  const lines = buildSectionCsv('fuel', loads, '2026-10-20', '2026-10-21', new Map([['U1', 'Camión 1']])).replace(/^\uFEFF/, '').trim().split('\r\n');
+  assert.equal(lines.length, 3);
+  assert.equal(lines[0], 'Fecha,Unidad,Operador,Auxiliar,Ruta,Litros,Importe');
+  assert.equal(lines[1], '2026-10-20 11:00:00,Camión 1,,,R1,40,1000');
+  assert.equal(lines[2], '2026-10-21 11:00:00,U2,,,,10.5,');
+  const html = renderSectionReport('fuel', loads, '2026-10-20', '2026-10-21');
+  assert.match(html, /2 registros/);
+  assert.match(html, /50[.,]5 L/);
+});
