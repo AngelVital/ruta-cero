@@ -61,12 +61,13 @@ Sin Supabase configurado, los reportes quedan registrados solo en el dispositivo
 Inicia sesión en la página principal con una cuenta registrada en `public.admin_users`; el sistema abre el panel de administración. Una cuenta de campo que abra `/?mode=admin` se redirige a su panel. Cada cuenta tiene un solo perfil: la base de datos rechaza registrar en `admin_users` una cuenta que ya está en `field_users`, y al revés.
 
 1. **Consultar operación:** el resumen muestra reportes de contenedores registrados hoy y cobertura de puntos. Se sincroniza automáticamente con los cambios del panel de campo; también se puede usar **Actualizar** para sincronizar manualmente. **Ver todos** muestra el historial completo; desde cada reporte se consulta el detalle de llenado, peso, materiales, incidencias y las 4 fotos de evidencia.
-2. **Revisar eventos de campo:** las secciones **Combustible**, **Inspecciones**, **Cierres de ruta** e **Incidencias** muestran los últimos 100 registros de cada tipo. Al abrir uno se ven su tripulación, sus datos y sus fotos, que se descargan solo en ese momento.
+2. **Revisar eventos de campo:** las secciones **Combustible**, **Inspecciones**, **Cierres de ruta** e **Incidencias** cargan el historial completo de cada tipo (sin fotos); sus tablas muestran los 100 más recientes y el contador junto al título, el total. Al abrir uno se ven su tripulación, sus datos y sus fotos, que se descargan solo en ese momento.
 3. **Configurar rutas:** crea una ruta con nombre o zona y uno o más puntos, o edita/elimina una ruta existente. La tabla permite buscar por ruta, zona o punto, filtrar por estado y exportar las rutas a CSV.
 4. **Programar rutas:** en **Programar rutas**, navega el calendario, selecciona un día para consultar los reportes de esa fecha o asigna una ruta. Las asignaciones solo se pueden editar para hoy o fechas futuras; cada día admite una ruta y una ruta puede repetirse en varios días. Si el día ya tiene una ruta, el panel pide confirmar antes de reemplazarla. La ruta de hoy queda bloqueada en cuanto campo la inicia; el calendario se actualiza solo por Realtime. En fechas pasadas el botón cambia a **Generar resumen**, que abre el resumen con ese día como rango. El panel de campo recibe la asignación automáticamente.
 5. **Revisar visitas:** la tabla de puntos usa el reporte más reciente de cada contenedor para mostrar su última visita. Los reportes se sincronizan automáticamente; pulsa **Actualizar** para forzar una consulta.
-6. **Generar resumen:** **Generar resumen** totaliza los reportes del rango de fechas elegido en su calendario: el primer clic marca la fecha de inicio y el segundo la final; para un solo día, se hace clic dos veces en él. Ver [Resumen de recolección](#resumen-de-recolección).
-7. **Modo oscuro:** el botón **Modo oscuro** de la barra superior cambia el panel de administración a colores oscuros; no afecta la app de campo. La elección se guarda en el navegador; sin elección guardada, el panel sigue la configuración del sistema. El PDF del resumen siempre se imprime en claro. Los colores del panel están definidos como variables al inicio de `src/styles/admin-dashboard.css`, con su valor claro y oscuro.
+6. **Generar resumen:** **Generar resumen** totaliza los reportes del rango de fechas elegido en su calendario: el primer clic marca la fecha de inicio y el segundo la final; para un solo día, se hace clic dos veces en él. **Todos los registros** toma desde el primer registro hasta hoy. Ver [Resumen de recolección](#resumen-de-recolección).
+7. **Generar reporte por sección:** **Reportes de contenedores**, **Incidencias**, **Combustible**, **Inspecciones** y **Cierres de ruta** tienen su botón **Generar reporte**. Ver [Reportes por sección](#reportes-por-sección).
+8. **Modo oscuro:** el botón **Modo oscuro** de la barra superior cambia el panel de administración a colores oscuros; no afecta la app de campo. La elección se guarda en el navegador; sin elección guardada, el panel sigue la configuración del sistema. El PDF del resumen siempre se imprime en claro. Los colores del panel están definidos como variables al inicio de `src/styles/admin-dashboard.css`, con su valor claro y oscuro.
 8. **Cerrar sesión:** usa **Cerrar sesión** en la barra superior para salir del panel y volver al inicio de sesión.
 
 Las rutas se almacenan en `public.route_configurations`; las asignaciones por día, en `public.route_schedules`. El campo ya no permite elegir una ruta manualmente: usa la ruta asignada al día operativo de La Paz (`America/Mazatlan`) y no permite iniciar si no existe una. El panel descarga el historial completo una vez y después solo pide los reportes nuevos (por Realtime, cada 30 s o con **Actualizar**); al cerrar sesión se detienen esas sincronizaciones. Los reportes que llegan tarde desde un teléfono sin señal se detectan por `received_at` (hora de llegada) y se muestran según su hora de captura (`created_at`).
@@ -88,6 +89,16 @@ El CSV tiene **una fila por material de cada reporte**, con las columnas `report
 - Suma `kg` para obtener los totales; para contar reportes usa el **recuento distinto** de `reporte_id`, porque un reporte con varios materiales ocupa varias filas. Un reporte sin materiales aparece en una sola fila con `material` vacío.
 - Las fechas van como `2026-10-20` y `2026-10-20 11:00:00` (hora de La Paz) y los kilos con punto decimal. Si Power BI está en una configuración regional con coma decimal, al importar elige **Inglés (Estados Unidos)**.
 - El archivo es UTF-8 con BOM para que Excel muestre bien los acentos. Los textos que empiezan con `=`, `+`, `-` o `@` llevan un `'` delante para que la hoja de cálculo no los ejecute como fórmula.
+
+### Reportes por sección
+
+El botón **Generar reporte** de cada sección abre el mismo diálogo que el resumen, con el mismo calendario de rango y el botón **Todos los registros**, pero solo con los registros de esa sección. Se calcula en el navegador con el historial completo ya cargado.
+
+- **Documento:** una tabla con un registro por fila (fecha, tripulación, ruta y los datos propios de la sección), una fila de totales cuando aplica (kg recolectados; litros e importe de combustible; puntos Regular y Mal de las inspecciones) y espacio para firmas. Los reportes de contenedores incluyen los puntos marcados como no visitados.
+- **Exportar PDF:** igual que en el resumen.
+- **Exportar CSV:** descarga `ruta-cero-<sección>-<inicio>_<fin>.csv` con las mismas columnas que el documento, una fila por registro. Las columnas de cada sección están en `sectionReports` (`src/screens/admin/Summary.js`).
+
+El tablero interactivo solo existe para el resumen general.
 
 ## Requisitos
 
