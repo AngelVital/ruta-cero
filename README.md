@@ -12,7 +12,7 @@ Plataforma operativa para coordinar las rutas urbanas de recolección de residuo
 - **Estado:** `src/state/store.js` contiene un store inmutable: cada acción crea un estado nuevo y avisa a los suscriptores. Incluye los borradores de reporte por contenedor, para que una actualización de la ruta o la cámara no borre lo capturado. El avance del día se guarda en el dispositivo (`localStorage`) y se recupera al reabrir la app. La configuración de rutas se comparte mediante `public.route_configurations` en Supabase y se mantiene en caché local.
 - **Trabajo sin conexión:** `src/services/fieldSync.js` guarda en una cola del dispositivo la inspección de despacho, el inicio de ruta, cada reporte, las incidencias, las cargas de combustible, la evidencia de cierre y el cierre, y los envía a Supabase en orden cuando hay señal.
 - **Fotos:** se capturan como JPEG comprimido (`src/components/FieldPhotos.js`) y viajan en la cola del dispositivo. Al sincronizar, `src/services/supabase.js` sube cada foto al bucket privado `field-photos` de Supabase Storage y la fila guarda solo la ruta del archivo; el panel las muestra con enlaces firmados temporales.
-- **Lógica de negocio:** `src/domain/` contiene funciones puras (validación de inspección y reportes, avance de rutas, resumen del día, CSV), sin acceso al DOM, cubiertas por las pruebas de `tests/`.
+- **Lógica de negocio:** `src/domain/` contiene funciones puras (validación de inspección y reportes, avance de rutas, resumen del día, indicadores históricos, CSV), sin acceso al DOM, cubiertas por las pruebas de `tests/`.
 - **UI:**
   - `src/components/`: medidores, controles y captura de fotos.
   - `src/screens/`: vistas operativas de campo y el controlador del panel de administración.
@@ -60,7 +60,7 @@ Sin Supabase configurado, los reportes quedan registrados solo en el dispositivo
 
 Inicia sesión en la página principal con una cuenta registrada en `public.admin_users`; el sistema abre el panel de administración. Una cuenta de campo que abra `/?mode=admin` se redirige a su panel. Cada cuenta tiene un solo perfil: la base de datos rechaza registrar en `admin_users` una cuenta que ya está en `field_users`, y al revés.
 
-1. **Consultar operación:** el resumen muestra reportes de contenedores registrados hoy y cobertura de puntos. Se sincroniza automáticamente con los cambios del panel de campo; también se puede usar **Actualizar** para sincronizar manualmente. **Ver todos** muestra el historial completo; desde cada reporte se consulta el detalle de llenado, peso, materiales, incidencias y las 4 fotos de evidencia.
+1. **Consultar operación:** el inicio del panel muestra 8 tarjetas con datos históricos del proyecto; al hacer clic en una se abre su detalle (ver [Indicadores del proyecto](#indicadores-del-proyecto)). La tabla de reportes muestra los de hoy. El panel se sincroniza automáticamente con los cambios del panel de campo; también se puede usar **Actualizar** para sincronizar manualmente. **Ver todos** muestra el historial completo; desde cada reporte se consulta el detalle de llenado, peso, materiales, incidencias y las 4 fotos de evidencia.
 2. **Revisar eventos de campo:** las secciones **Combustible**, **Inspecciones**, **Cierres de ruta** e **Incidencias** cargan el historial completo de cada tipo (sin fotos); sus tablas muestran los 100 más recientes y el contador junto al título, el total. Al abrir uno se ven su tripulación, sus datos y sus fotos, que se descargan solo en ese momento.
 3. **Configurar rutas:** crea una ruta con nombre o zona y uno o más puntos, o edita/elimina una ruta existente. La tabla permite buscar por ruta, zona o punto, filtrar por estado y exportar las rutas a CSV.
 4. **Programar rutas:** en **Programar rutas**, navega el calendario, selecciona un día para consultar los reportes de esa fecha o asigna una ruta. Las asignaciones solo se pueden editar para hoy o fechas futuras; el panel asigna una ruta por día y una ruta puede repetirse en varios días; en campo se pueden realizar más rutas ese día, o repetir una. El calendario y los indicadores muestran todas las rutas del día (por ejemplo, "R-01 ×2, R-03"). Si el día ya tiene una ruta, el panel pide confirmar antes de reemplazarla. La ruta de hoy queda bloqueada en cuanto campo la inicia; el calendario se actualiza solo por Realtime. En fechas pasadas el botón cambia a **Generar resumen**, que abre el resumen con ese día como rango. El panel de campo recibe la asignación automáticamente.
@@ -71,6 +71,25 @@ Inicia sesión en la página principal con una cuenta registrada en `public.admi
 8. **Cerrar sesión:** usa **Cerrar sesión** en la barra superior para salir del panel y volver al inicio de sesión.
 
 Las rutas se almacenan en `public.route_configurations`; las asignaciones por día, en `public.route_schedules`. El campo ya no permite elegir una ruta manualmente: usa la ruta asignada al día operativo de La Paz (`America/Mazatlan`) y no permite iniciar si no existe una. El panel descarga el historial completo una vez y después solo pide los reportes nuevos (por Realtime, cada 30 s o con **Actualizar**); al cerrar sesión se detienen esas sincronizaciones. Los reportes que llegan tarde desde un teléfono sin señal se detectan por `received_at` (hora de llegada) y se muestran según su hora de captura (`created_at`).
+
+### Indicadores del proyecto
+
+Las tarjetas del inicio acumulan los datos desde el 1 de enero de 2026, cuando empezó la recolección. Los registros anteriores no cuentan; la fecha está en `PROJECT_START` (`src/domain/projectStats.js`). Se calculan en el navegador con el historial ya cargado y se actualizan con cada sincronización. Además de los datos que ya descarga, el panel solo pide el historial de recorridos (`route_schedules`).
+
+| Tarjeta | Qué muestra | Detalle al hacer clic |
+|---|---|---|
+| Kg recolectados | Total del proyecto y kg de este mes | Kg y visitas por mes |
+| Kg por material | Material con más kg y su porcentaje | Kg y porcentaje de cada material |
+| Punto con más kg | Punto, kg y visitas | Todos los puntos: kg, visitas, % de visitas en que llegó lleno (resaltado desde 50 %) y última visita |
+| Días de operación | Días con al menos un contenedor atendido y kg promedio por día | Días, kg y kg por día de cada mes |
+| Rutas completadas | % de recorridos completados | Cumplimiento por ruta y los 10 recorridos sin completar más recientes |
+| Duración promedio | Tiempo promedio entre el inicio y el cierre de la ruta | Promedio, más corto y más largo por ruta |
+| Gasto en combustible | Importe total, litros y cargas | Importe, litros y precio por litro de cada mes |
+| Kg por litro | Kg recolectados por litro cargado y costo de combustible por kg | Kg por litro y costo por kg de cada mes |
+
+- **Rutas completadas** cuenta los recorridos de días pasados y los completados hoy; los de hoy que siguen pendientes no bajan el porcentaje.
+- Las cargas de combustible sin importe (anteriores a que fuera obligatorio) no suman al gasto; el detalle indica cuántas hay.
+- Los contenedores marcados como no visitados no cuentan como visita.
 
 ### Resumen de recolección
 
