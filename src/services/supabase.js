@@ -471,6 +471,26 @@ async function fetchAllFieldEvents(table, columns) {
   }
 }
 
+/** Every scheduled run (route_schedules has no id column), for the historical cards. */
+export async function fetchAdminRouteSchedules() {
+  const client = requireSupabase();
+  const pageSize = 1000;
+  const rows = [];
+  for (let from = 0; ; from += pageSize) {
+    const { data, error } = await client
+      .from('route_schedules')
+      .select('route_id, scheduled_for, run, status, started_at, completed_at')
+      .order('scheduled_for', { ascending: true })
+      .order('route_id', { ascending: true })
+      .order('run', { ascending: true })
+      .range(from, from + pageSize - 1);
+
+    if (error) throw error;
+    rows.push(...data);
+    if (data.length < pageSize) return rows;
+  }
+}
+
 export const fetchAdminIncidentReports = () => fetchAllFieldEvents('incident_reports',
   'id, route_id, unit_id, driver_id, assistant_id, stop_id, incident_type, severity, description, latitude, longitude, created_at');
 

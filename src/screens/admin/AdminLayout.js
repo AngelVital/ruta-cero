@@ -6,6 +6,7 @@ import { renderCollectionPointTable } from './CollectionPoints.js';
 import { renderClosureRows, renderFieldEventDialogShell, renderFuelRows, renderIncidentRows, renderInspectionRows } from './FieldEvents.js';
 import { renderFleetSection } from './Fleet.js';
 import { formatLongDate, parseDateKey } from './format.js';
+import { renderProjectStatsDialogShell } from './ProjectStats.js';
 import { renderReportDialogShell, renderReportRows } from './Reports.js';
 import { renderSummaryDialogShell } from './Summary.js';
 import { renderRouteEditorDialog, renderRouteTable } from './RouteTable.js';
@@ -19,7 +20,7 @@ const reportButton = (section) => `<button type="button" class="admin-button" da
 /** Full admin panel: sidebar, KPIs, reports, calendar, routes, incidents and points. */
 export function renderAdminOperations({
   user, routes, reports, incidents = [], fuelLoads = [], inspections = [], closures = [], fleet = [],
-  reportError = '', routeError = '', fieldEventError = '', fleetError = ''
+  reportError = '', routeError = '', fieldEventError = '', fleetError = '', scheduleError = ''
 }) {
   const today = getOperationalDate();
   const todaysReports = getReportsForDate(reports, today);
@@ -78,36 +79,17 @@ export function renderAdminOperations({
           <section class="admin-page-heading" id="overview">
             <div>
               <div class="admin-eyebrow">CENTRO DE OPERACIONES <span>·</span> ${formatLongDate(new Date())}</div>
-              <h1>Resumen del día</h1>
-              <p>Estado de rutas, cobertura y actividad de la flota.</p>
+              <h1>Resumen del proyecto</h1>
+              <p>Datos acumulados desde enero de 2026. Haz clic en una tarjeta para ver el detalle.</p>
             </div>
             <div class="admin-heading-actions">
               <button type="button" class="admin-button admin-button-dark" id="btn-generate-summary">${icon('summarize')}<span>Generar resumen</span></button>
             </div>
           </section>
 
-          <section class="admin-kpi-grid" aria-label="Indicadores de operación">
-            <article class="admin-kpi kpi-routes">
-              <div class="admin-kpi-top"><span>RUTAS CONFIGURADAS</span>${icon('alt_route')}</div>
-              <div class="admin-kpi-value" id="admin-configured-routes-count">${routes.length}</div>
-              <div class="admin-kpi-foot"><span class="kpi-positive-dot"></span> <span id="admin-scheduled-routes-count">0 programadas hoy</span></div>
-            </article>
-            <article class="admin-kpi kpi-coverage">
-              <div class="admin-kpi-top"><span>PUNTOS ATENDIDOS HOY</span>${icon('location_on')}</div>
-              <div class="admin-kpi-value"><span id="admin-points-done-today">0</span><span class="kpi-denominator">/<span id="admin-points-total-today">0</span></span></div>
-              <div class="admin-kpi-foot"><span class="kpi-positive-dot"></span> Puntos de las rutas programadas hoy</div>
-            </article>
-            <article class="admin-kpi kpi-delay">
-              <div class="admin-kpi-top"><span>ESTADO DE RUTA</span>${icon('alt_route')}</div>
-              <div class="admin-kpi-value" id="admin-active-route-id">Sin ruta</div>
-              <div class="admin-kpi-foot"><span class="kpi-neutral-dot"></span> <span id="admin-active-route-progress">No programada para hoy</span></div>
-            </article>
-            <article class="admin-kpi kpi-sync">
-              <div class="admin-kpi-top"><span>REPORTES DE HOY</span>${icon('cloud_upload')}</div>
-              <div class="admin-kpi-value" id="admin-reports-today-count">0</div>
-              <div class="admin-kpi-foot"><span class="kpi-positive-dot"></span> Guardados en la base de datos</div>
-            </article>
-          </section>
+          <!-- Filled by updateProjectStats (ProjectStats.js) as soon as the panel is attached. -->
+          <section class="admin-kpi-grid admin-project-kpis" id="admin-project-kpis" aria-label="Indicadores históricos del proyecto"></section>
+          ${scheduleError ? `<p class="admin-report-error" role="alert">${escapeHtml(scheduleError)}</p>` : ''}
 
           <section class="admin-section admin-schedule-section" id="schedule">
             <div class="admin-section-heading">
@@ -231,6 +213,7 @@ export function renderAdminOperations({
           ${renderReportDialogShell()}
           ${renderSummaryDialogShell()}
           ${renderFieldEventDialogShell()}
+          ${renderProjectStatsDialogShell()}
 
           <footer class="admin-footer"><span>RUTA CERO <span>·</span> PANEL ADMINISTRATIVO</span><span>Reportes conectados a la base de datos</span></footer>
         </main>

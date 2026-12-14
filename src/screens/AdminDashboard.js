@@ -4,7 +4,7 @@
  * el estado compartido del panel.
  */
 import { getLatestReportReceivedAt, mergeNewReports } from '../domain/report.js';
-import { formatDayRouteIds, getReportsForDate, getTodaySummary } from '../domain/route.js';
+import { formatDayRouteIds, getDayRoutes, getReportsForDate } from '../domain/route.js';
 import {
   getConfiguredRoutes,
   getOperationalDate,
@@ -20,6 +20,7 @@ import { attachFieldEvents, updateFieldEvents } from './admin/FieldEvents.js';
 import { attachFleet } from './admin/Fleet.js';
 import { attachReports, updateReportList } from './admin/Reports.js';
 import { attachRouteTable, updateRouteRows } from './admin/RouteTable.js';
+import { attachProjectStats, updateProjectStats } from './admin/ProjectStats.js';
 import { attachSummary } from './admin/Summary.js';
 import { attachScheduleCalendar, renderRouteScheduleCalendar } from './admin/ScheduleCalendar.js';
 
@@ -34,24 +35,26 @@ function updateRoutes(ctx) {
   container.querySelector('#admin-route-count').textContent = `${routes.length} rutas configuradas`;
   container.querySelector('#admin-routes-count').textContent = String(routes.length);
   container.querySelector('#admin-route-nav-count').textContent = String(routes.length);
-  const { dayRoutes, scheduledCount, todaysReports, totalPoints, completedPoints } = getTodaySummary(routes, ctx.reports);
+  const dayRoutes = getDayRoutes(routes, getOperationalDate());
   const singleRoute = dayRoutes.length === 1 ? dayRoutes[0].route : null;
 
-  container.querySelector('#admin-configured-routes-count').textContent = String(routes.length);
-  container.querySelector('#admin-scheduled-routes-count').textContent = `${scheduledCount} programadas hoy`;
-  container.querySelector('#admin-points-done-today').textContent = String(completedPoints);
-  container.querySelector('#admin-points-total-today').textContent = String(totalPoints);
-  container.querySelector('#admin-reports-today-count').textContent = String(todaysReports.length);
-  container.querySelector('#admin-active-route-id').textContent = formatDayRouteIds(dayRoutes) || 'Sin ruta';
-  container.querySelector('#admin-active-route-progress').textContent = !dayRoutes.length
-    ? 'No programada para hoy'
-    : `${singleRoute ? singleRoute.statusLabel : `${dayRoutes.length} rutas`} · ${completedPoints} de ${totalPoints} puntos atendidos hoy`;
   container.querySelector('#admin-selected-route-label').textContent = !dayRoutes.length
     ? 'Sin ruta programada para hoy'
     : singleRoute
       ? `Ruta de hoy: ${formatDayRouteIds(dayRoutes)} · ${singleRoute.zone}`
       : `Rutas de hoy: ${formatDayRouteIds(dayRoutes)}`;
   ctx.updateCalendar();
+  updateProjectStats(ctx);
+}
+
+/** Every scheduled run, for the route cards; without it the other cards still show. */
+async function loadSchedules() {
+  try {
+    const { fetchAdminRouteSchedules } = await api();
+    return { schedules: await fetchAdminRouteSchedules(), scheduleError: '' };
+  } catch (error) {
+    return { schedules: [], scheduleError: `No se pudo cargar el historial de recorridos: ${error.message}` };
+  }
 }
 
 /**
@@ -92,12 +95,13 @@ async function loadFleet() {
   }
 }
 
-function createAdminContext(container, reports, { incidents, fuelLoads, inspections, closures, fleet, fleetNames }) {
+function createAdminContext(container, reports, { incidents, fuelLoads, inspections, closures, fleet, fleetNames, schedules }) {
   const routeMessage = container.querySelector('#admin-route-message');
   const ctx = {
     container,
     routes: [],
     reports,
+    schedules,
     incidents,
     fuelLoads,
     inspections,
@@ -149,11 +153,13 @@ function startAdminSync(ctx) {
       try {
         const { fetchAdminContainerReports, fetchRouteConfigurations } = await api();
         const latestReceivedAt = announce ? null : getLatestReportReceivedAt(ctx.reports);
-        const [updatedReports, remoteRoutes, fieldEvents] = await Promise.all([
+        const [updatedReports, remoteRoutes, fieldEvents, { schedules, scheduleError }] = await Promise.all([
           fetchAdminContainerReports({ since: latestReceivedAt }),
           fetchRouteConfigurations(),
-          loadFieldEvents()
+          loadFieldEvents(),
+          loadSchedules()
         ]);
+        if (!scheduleError) ctx.schedules = schedules;
         if (!fieldEvents.fieldEventError) {
           ctx.incidents = fieldEvents.incidents;
           ctx.fuelLoads = fieldEvents.fuelLoads;
@@ -250,6 +256,7 @@ function attachAdminDashboardContentEvents(container, reports, fieldEvents) {
     fetchEventsForDate: async (...args) => (await api()).fetchFieldEventsForDate(...args)
   });
   attachSummary(ctx);
+  attachProjectStats(ctx);
   attachFieldEvents(ctx, {
     fetchPhotos: async (...args) => (await api()).fetchFieldEventPhotos(...args)
   });
@@ -353,7 +360,7 @@ async function mountAdminDashboard(container) {
       routeError = `No se pudieron cargar las rutas compartidas: ${error.message}`;
     }
 
-    const [fieldEvents, fleet] = await Promise.all([loadFieldEvents(), loadFleet()]);
+    const [fieldEvents, fleet, schedules] = await Promise.all([loadFieldEvents(), loadFleet(), loadSchedules()]);
     container.innerHTML = renderAdminOperations({
       user: session.user,
       routes: getConfiguredRoutes(),
@@ -361,9 +368,10 @@ async function mountAdminDashboard(container) {
       reportError,
       routeError,
       ...fieldEvents,
-      ...fleet
+      ...fleet,
+      ...schedules
     });
-    attachAdminDashboardContentEvents(container, reports, { ...fieldEvents, ...fleet });
+    attachAdminDashboardContentEvents(container, reports, { ...fieldEvents, ...fleet, ...schedules });
     // Fonts download only once text using them is laid out, so the panel renders under the splash
     // and the splash leaves when fonts and images are ready (no visible font swap).
     await new Promise(requestAnimationFrame);
